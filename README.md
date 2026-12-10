@@ -2,10 +2,10 @@
 
 An adaptive, progressive hypertrophy workout tracker and body aesthetic engine built with Golden-Era proportion targets, muscle recovery tracking, smart progressive overload, and **offline-first cloud synchronization**.
 
-Designed to be **100% offline-ready**, **cross-device synced**, and **free to host**.
+Log workouts offline and optionally sign in to sync across devices. The app can be hosted as a static site.
 
 🔗 **Live App**: [salmandev2607.github.io/ironlog-app](https://salmandev2607.github.io/ironlog-app)  
-📜 **Privacy Policy**: [salmandev2607.github.io/ironlog-app/privacy](https://salmandev2607.github.io/ironlog-app/privacy)
+📜 **Privacy Policy**: [salmandev2607.github.io/ironlog-app/privacy.html](https://salmandev2607.github.io/ironlog-app/privacy.html)
 
 ---
 
@@ -16,8 +16,7 @@ Designed to be **100% offline-ready**, **cross-device synced**, and **free to ho
 - **Supabase Cloud Synchronization**: Securely backs up workout history, body measurements, and custom routines with database Row-Level Security (RLS).
 - **Flexible Authentication**:
   - Sign in with **Email & Password** or **Google OAuth 2.0**.
-  - **Guest Mode**: Explore all 82 exercises and 15 workout splits without signing in.
-  - **Check-In Gate**: Creating an account is required only to record workout check-ins and sync data across devices.
+  - **Local mode**: Log workouts and view your history without signing in.
   - **Self-Service Password Recovery**: Secure reset link flow with automatic token exchange and in-app password update dialog.
 
 ### 📚 Comprehensive Exercise Library & Routine Splits
@@ -26,16 +25,17 @@ Designed to be **100% offline-ready**, **cross-device synced**, and **free to ho
   - Push / Pull / Legs (PPL A & B variations)
   - Upper / Lower (Upper A/B, Lower A/B)
   - Full Body Hypertrophy
-  - Arnold & Classic Bodybuilding Splits (Chest & Back, Shoulders & Arms, Legs & Abs)
-  - Push-Pull Power & Custom Routine overrides.
+  - Body-part templates include Chest & Triceps, Back & Biceps, Shoulders & Arms, and Legs & Abs.
+- **My routines**: Save a custom exercise order, copy a completed workout, or reuse today’s plan.
+- **Workout logging**: See previous working sets, log warm-ups, correct sets, add workout notes, and calculate plates for a target load.
 
 ### 🧬 Muscle Recovery Engine & Interactive Body Map
-- **Dynamic Protein Recovery Calculation**: Classifies muscle status based on rest intervals (<36h red/recovering, 36–56h yellow, >56h green/ready).
+- **Recovery estimate**: Uses the time since a session with three or more working sets for a muscle group. Warm-ups are excluded.
 - **Interactive Anatomical Model**: Visual front and back SVG body model displaying muscle recovery states in real time.
 - **Smart Workout Generator**: Automatically prioritizes fully recovered muscle groups and adjusts daily training recommendations.
 
 ### 🏛️ Golden-Era Aesthetic Target Proportions
-- **Classic Ratios**: Compares your monthly neck, chest, arm, waist, thigh, and calf circumferences against classic Grecian/Golden-era formulas relative to height.
+- **Classic ratios**: Compares your chest, shoulders, bicep, waist, hips, thigh, and calf measurements with height-based targets.
 - **Volume Auto-Regulation**: Automatically adds overload sets to lagging areas (<93% of ratio) and suggests maintenance volume on fully developed muscle groups.
 - **Priority Muscle Selector**: Focus growth projections and set volume on target muscle groups.
 
@@ -45,12 +45,14 @@ Designed to be **100% offline-ready**, **cross-device synced**, and **free to ho
 - **Quick Controls**: +30s / -15s adjustments and pause controls.
 
 ### 📈 Weight & Body Analytics
+- **Training history**: Review workouts by date in the calendar and check exercise records, estimated one-rep maxes, and past sets.
 - **Daily Weight Logs**: Rolling 7-day average SVG sparklines with trend indicators.
-- **1-Month Future Projections**: Forecasts muscle growth and weight changes based on training experience and calorie targets.
+- **Body measurements**: See a one-month estimate based on your goal, measurements, and recent weight trend.
+- **Backups**: Download JSON, merge an IronLog backup into your existing log, or export workouts to CSV.
 
 ### 📱 Progressive Web App (PWA)
 - **Installable**: Add to home screen on Android, iPhone, iPad, and desktop for an app-like experience.
-- **Network-First Caching**: Service Worker (`sw.js`) guarantees immediate live updates when online, with instant offline fallback.
+- **Network-first caching**: The service worker checks for updates online and uses the cached app when offline.
 
 ---
 
@@ -103,14 +105,11 @@ Run the automated test suite and build verification:
 npm test
 ```
 
-This validates:
-- Syntax and module integrity across all JavaScript files.
-- Automated auth & password recovery test suite (`tests/auth-flow.test.js`):
-  - Implicit flow token detection (`#type=recovery`).
-  - PKCE flow code exchange detection (`?code=...`).
-  - Stale cache eviction and Service Worker cache version checks.
-  - Password strength and confirmation validation.
-- Standalone single-file HTML generation.
+The suite checks syntax, auth redirects, sync and backup behavior, training calculations, assistant responses, and standalone generation.
+
+The optional `node tests/browser-smoke.cjs` suite runs with Playwright installed separately. Set `IRONLOG_PLAYWRIGHT_MODULE` to the installed Playwright module path if needed and `IRONLOG_CHROME_PATH` to use an existing Chrome installation. The suite starts its own loopback server and uses simulated Supabase accounts.
+
+For a new Supabase project, apply [the backup schema](supabase/user-data-setup.sql) in the SQL editor. For the existing project, review and apply it to use server-issued backup revisions and explicit authenticated backup policies. See the [maintenance report](IRONLOG-REPAIR.md) for production status.
 
 ---
 

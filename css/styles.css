@@ -1137,6 +1137,48 @@ body { max-width: 760px; }
 .set-form > button { min-height: 42px; }
 .set-form input { min-width: 0; }
 .set-complete { color: var(--gn); font-size: 13px; margin-top: 8px; }
+.routine-plan > label, .workout-notes > label { margin-top: 0; }
+.routine-plan-actions, .history-filter { display: flex; align-items: end; gap: 8px; }
+.routine-plan-actions > select { min-width: 0; flex: 1; }
+.routine-plan-actions > button { white-space: nowrap; }
+.set-form > .warmup-button { grid-column: 3; min-height: 34px; }
+.set-type-label { margin-right: 6px; color: var(--mu); font-size: 12px; }
+.ch > .sm { margin-left: 8px; padding: 1px 6px; }
+.previous-set { font-size: 13px; color: var(--mu); margin: 8px 0; }
+.previous-set > b { color: var(--tx); margin-inline: 4px; }
+.dialog-actions { margin-top: 16px; }
+.routine-library, .routine-exercises, .exercise-sets-history { padding: 0; margin: 12px 0; list-style: none; }
+.routine-library li, .routine-exercises li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--bd); }
+.routine-library li > div:first-child, .routine-exercises li > span { overflow-wrap: anywhere; min-width: 0; }
+.routine-library .data-actions { flex-shrink: 0; }
+.routine-exercises button:disabled { cursor: default; opacity: .35; }
+.history-filter { margin-bottom: 8px; }
+.training-calendar { max-width: 420px; padding: 10px; border: 1px solid var(--bd); border-radius: var(--radius-sm); margin: 12px 0; }
+.training-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; margin-top: 6px; }
+.training-calendar-grid > span { text-align: center; font-size: 11px; color: var(--mu); }
+.training-calendar-grid > button { width: 100%; min-height: 36px; padding: 2px; font-variant-numeric: tabular-nums; }
+.training-calendar-grid > .trained { background: var(--gn-bg); color: var(--tx); border: 1px solid var(--gn); }
+.training-calendar-grid > .today { font-weight: 800; }
+.training-calendar-grid > [aria-pressed="true"] { outline: 2px solid var(--ac); outline-offset: -2px; }
+.plate-result { margin: 12px 0; background: var(--bg); border-radius: var(--radius-sm); padding: 10px; }
+.plate-result > span { display: block; }
+.plate-result ul { display: flex; gap: 6px; flex-wrap: wrap; list-style: none; padding: 0; margin: 4px 0 0; }
+.plate-result li { border: 1px solid var(--bd); border-radius: var(--radius-sm); padding: 4px 7px; }
+.history-item { display: flex; flex-direction: column; align-items: stretch; width: 100%; text-align: left; background: transparent; color: var(--tx); border-radius: 0; border-bottom: 1px solid var(--bd); padding: 12px 0; }
+.history-item:hover { background: var(--cd-hover); }
+.history-item .r > b { min-width: 0; overflow-wrap: anywhere; }
+.history-item .r > .mu-sm { flex-shrink: 0; }
+.workout-detail-note { white-space: pre-wrap; overflow-wrap: anywhere; }
+.workout-detail-exercise { border-top: 1px solid var(--bd); padding-top: 8px; }
+.workout-detail-exercise ul { padding-inline-start: 20px; }
+.exercise-records { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 14px 0; }
+.exercise-records > div { background: var(--bg); border: 1px solid var(--bd); border-radius: var(--radius-sm); padding: 8px 10px; }
+.exercise-trend { margin: 14px 0; }
+.exercise-trend figcaption { font-size: 13px; color: var(--mu); }
+.exercise-trend svg { width: 100%; display: block; }
+.exercise-recent-title { margin-top: 14px; }
+.exercise-sets-history li { display: grid; gap: 2px; padding: 7px 0; border-bottom: 1px solid var(--bd); }
+.exercise-sets-history li > span { font-size: 13px; color: var(--mu); }
 .ch .del-set { background: transparent; padding: 0 6px; font-size: 18px; }
 .ch .del-set:hover { background: var(--rd-bg); }
 .data-actions { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -1178,7 +1220,8 @@ body:has(.rest-timer-bar) .toast-notice { bottom: calc(150px + env(safe-area-ins
   .app-actions .icon-btn { width: 36px; height: 36px; }
   .app-actions > button[aria-label="IronLog Assistant"] { display: none; }
   .set-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .set-form > button { grid-column: 1 / -1; }
+  .set-form > button, .set-form > .warmup-button { grid-column: auto; }
+  .routine-library li { flex-wrap: wrap; }
 }
 
 @media (prefers-reduced-motion: reduce) {

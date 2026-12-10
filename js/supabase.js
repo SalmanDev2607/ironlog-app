@@ -5,6 +5,7 @@ const CONFIG_STORAGE_KEY = 'il_supabase_config';
 // Default Supabase project configuration (can be updated via UI settings or here)
 export const DEFAULT_SUPABASE_CONFIG = {
   url: 'https://meioyarhiguhjlbjjlkx.supabase.co',
+  projectRef: 'meioyarhiguhjlbjjlkx',
   anonKey: 'sb_publishable_au1YcfxlMUhs2Gc6fFm32Q_rE3eO2Rq'
 };
 
@@ -26,7 +27,7 @@ export function setSupabaseConfig(url, anonKey) {
   const cleanUrl = url.trim().replace(/\/+$/, '');
   const cleanKey = anonKey.trim();
   if (cleanUrl && cleanKey) {
-    if (!/^https:\/\/[^/?#]+$/.test(cleanUrl)) throw new Error('Enter a valid HTTPS project URL.');
+    if (!isProjectOrigin(cleanUrl)) throw new Error('Enter an HTTPS project URL or a local development URL.');
     localStorage.setItem(CONFIG_STORAGE_KEY, JSON.stringify({ url: cleanUrl, anonKey: cleanKey }));
   } else if (!cleanUrl && !cleanKey) {
     localStorage.removeItem(CONFIG_STORAGE_KEY);
@@ -35,23 +36,41 @@ export function setSupabaseConfig(url, anonKey) {
   }
 }
 
+function isProjectOrigin(value) {
+  try {
+    const url = new URL(value);
+    const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+    return url.pathname === '/' && !url.search && !url.hash && !url.username && !url.password &&
+      (url.protocol === 'https:' || (url.protocol === 'http:' && loopback));
+  } catch {
+    return false;
+  }
+}
+
 export function isSupabaseConfigured() {
   const cfg = getSupabaseConfig();
-  return Boolean(cfg.anonKey && cfg.url.startsWith('https://'));
+  return Boolean(cfg.anonKey && isProjectOrigin(cfg.url));
 }
 
 export function supportsCloudAuth() {
   return typeof window !== 'undefined' && ['http:', 'https:'].includes(window.location.protocol);
 }
 
+function authStorageKey(config = getSupabaseConfig()) {
+  const project = config.projectRef || new URL(config.url).hostname.split('.')[0];
+  return `sb-${project}-auth-token`;
+}
+
 export function getClient() {
   if (supabaseClient || !supportsCloudAuth()) return supabaseClient;
   const sdk = window.supabase;
   if (!sdk?.createClient || !isSupabaseConfigured()) return null;
-  const { url, anonKey } = getSupabaseConfig();
+  const config = getSupabaseConfig();
+  const { url, anonKey } = config;
   supabaseClient = sdk.createClient(url, anonKey, {
     auth: {
       persistSession: true,
+      storageKey: authStorageKey(config),
       autoRefreshToken: true,
       detectSessionInUrl: false,
       flowType: 'implicit'
@@ -179,8 +198,7 @@ export async function signOutUser() {
   }
   // Revoke the browser's copy even when the server cannot end the session.
   await client?.auth.stopAutoRefresh();
-  const project = new URL(getSupabaseConfig().url).hostname.split('.')[0];
-  localStorage.removeItem(`sb-${project}-auth-token`);
+  localStorage.removeItem(authStorageKey());
   supabaseClient = null;
 }
 

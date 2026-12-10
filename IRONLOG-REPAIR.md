@@ -4,6 +4,16 @@ December 10, 2026
 
 The production site is [IronLog on GitHub Pages](https://salmandev2607.github.io/ironlog-app/). The repository is [SalmanDev2607/ironlog-app](https://github.com/SalmanDev2607/ironlog-app). The configured personal SSH key authenticated as `SalmanDev2607`.
 
+## Training and storage upgrade
+
+- Create a reusable routine, reorder its exercises, or save a completed session as a routine. The Today view shows the matching set from the last session. You can log warm-ups, edit sets, add workout notes, and calculate barbell plates in kilograms or pounds.
+- The Progress tab includes a calendar, per-workout details, exercise history, heaviest sets, and estimated one-rep maxes. Warm-ups are excluded from personal records, working-set counts, and recovery estimates.
+- Backup imports merge with the current log. Sync tracks routine edits and deletions, and browser tabs merge independent writes while protecting a workout edited in another tab. Changes within an active workout are saved locally without scheduling cloud requests for each set.
+- Supabase is responding after the owner resumed it. The live Auth endpoints reported email and Google as enabled, an invalid email sign-in was rejected, and the OAuth authorization endpoint redirected to Google. The owner chose to keep the current plan and address. A future hostname change can preserve the same browser session storage key. [Supabase domains](https://supabase.com/docs/guides/platform/custom-domains)
+- The [backup schema update](supabase/user-data-setup.sql) passed isolated PostgreSQL tests for separate users, anonymous access, stale revisions, invalid JSON, and reruns. Applying it to the hosted database requires an authenticated project owner. The web release is compatible with the existing table.
+
+Research focused on fast logging and repeatable workouts in [Strong’s workout templates](https://help.strongapp.io/article/105-about-templates), previous performance and records in [Hevy’s feature guide](https://help.hevyapp.com/hc/en-us/articles/33106320824727-Everything-You-Need-to-Know-About-the-Hevy-App-2026-Features-Guide), and date-based workout review in [FitNotes](https://www.fitnotesapp.com/progress_tracking/).
+
 ## What changed
 
 | Area | Changes |
@@ -22,7 +32,7 @@ The production site is [IronLog on GitHub Pages](https://salmandev2607.github.io
 - Chrome tests at mobile and desktop widths covered guest logging, zero-weight sets, rest timer pause, reload and finish, exercise filtering and focus, safe custom exercise names, JSON and CSV downloads, standalone startup, and offline reload of the installed PWA.
 - The browser tests used a simulated Supabase backend to cover email sign-in, manual sync, switching accounts on one device, retaining an active workout on sign-out, and the password recovery callback. Real email delivery, Google OAuth, and database policies still require the production Supabase project.
 
-## Production Supabase follow-up
+## Original outage and recovery checklist
 
 The public hostname `meioyarhiguhjlbjjlkx.supabase.co` returned DNS NXDOMAIN. That is consistent with a paused project. A signed-in project owner must confirm the project state. The existing project was left in place to preserve its authentication and training data. [Supabase DNS troubleshooting](https://supabase.com/kb/troubleshooting/nxdomain-error-connecting-to-a-supabase-project)
 

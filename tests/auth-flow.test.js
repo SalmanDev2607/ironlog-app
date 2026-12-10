@@ -17,6 +17,7 @@ global.window = {
   supabase: {
     createClient: (_, __, options) => {
       assert.equal(options.auth.detectSessionInUrl, false);
+      assert.equal(options.auth.storageKey, 'sb-meioyarhiguhjlbjjlkx-auth-token');
       return { auth: {
         setSession: async tokens => { calls.push(tokens); return result; },
         exchangeCodeForSession: async code => { calls.push(code); return result; },

@@ -22,6 +22,7 @@ export const DEFAULT_STATE = {
   soundEnabled: true,
   hapticsEnabled: true,
   customExercises: {},
+  routines: {},
   _sync: {}
 };
 
@@ -29,8 +30,11 @@ let AppState = structuredClone(DEFAULT_STATE);
 let savedState = structuredClone(DEFAULT_STATE);
 let localAccount = null;
 let onSaveListener = null;
+let lastStoredJson = null;
+let storageError = null;
 
 export const SYNC_FIELDS = ['p', 'u', 'wu', 'theme', 'restTimerDuration', 'soundEnabled', 'hapticsEnabled', 'pr', 'c'];
+const DEVICE_FIELDS = ['a', 'ov', 'x'];
 
 export function getTodayDate(date = new Date()) {
   return getLocalDate(date);
@@ -55,9 +59,16 @@ function cleanWorkout(workout) {
     const ex = set?.ex || set?.id;
     if (typeof ex !== 'string' || !Number.isFinite(set.w) || set.w < 0 ||
         !Number.isInteger(set.r) || set.r < 1 || set.done === false) return [];
-    return [{ ex, w: set.w, r: set.r }];
+    const clean = { ex, w: set.w, r: set.r };
+    if (set.type === 'warmup') clean.type = 'warmup';
+    return [clean];
   });
-  return { ...workout, sets };
+  const clean = { ...workout, sets };
+  if (typeof workout.notes === 'string') clean.notes = workout.notes.slice(0, 1000);
+  else delete clean.notes;
+  if (Array.isArray(workout.exerciseIds)) clean.exerciseIds = cleanExerciseIds(workout.exerciseIds);
+  else delete clean.exerciseIds;
+  return clean;
 }
 
 export function normalizeState(raw) {
@@ -97,12 +108,14 @@ export function normalizeState(raw) {
   state.a = cleanWorkout(raw.a);
   if (isRecord(raw.pr) && isRecord(raw.pr.e) && positiveNumber(raw.pr.wt)) state.pr = raw.pr;
   if (isRecord(raw.c) && isRecord(raw.c.pred) && isRecord(raw.c.act) && positiveNumber(raw.c.wp) && positiveNumber(raw.c.wa)) state.c = raw.c;
-  if (validDate(raw.ov?.d) && Number.isInteger(raw.ov.i)) state.ov = raw.ov;
+  if (validDate(raw.ov?.d)) {
+    if (Number.isInteger(raw.ov.i)) state.ov = { d: raw.ov.d, i: raw.ov.i };
+    if (isRoutineId(raw.ov.r)) state.ov = { d: raw.ov.d, r: raw.ov.r };
+  }
   if (validDate(raw.x?.d)) {
     state.x = { d: raw.x.d };
     for (const key of ['rm', 'add', 'fo']) state.x[key] = cleanExerciseIds(raw.x[key]) || [];
   }
-  if (state.a) state.a.exerciseIds = cleanExerciseIds(state.a.exerciseIds);
   if (raw.wu === 'lbs') state.wu = 'lbs';
   if (raw.u === 'in') state.u = 'in';
   if (['light', 'dark', 'system'].includes(raw.theme)) state.theme = raw.theme;
@@ -125,9 +138,17 @@ export function normalizeState(raw) {
       };
     }
   }
+  if (isRecord(raw.routines)) {
+    for (const [id, routine] of Object.entries(raw.routines)) {
+      if (!isRoutineId(id) || !isRecord(routine) || typeof routine.name !== 'string') continue;
+      const name = routine.name.trim().slice(0, 60);
+      const ids = cleanExerciseIds(routine.exerciseIds);
+      if (name && ids.length) state.routines[id] = { name, exerciseIds: ids };
+    }
+  }
   if (isRecord(raw._sync)) {
     state._sync = Object.fromEntries(Object.entries(raw._sync).filter(([key, time]) =>
-      positiveNumber(time) && (SYNC_FIELDS.includes(key) || /^[wm]:\d{4}-\d{2}-\d{2}$/.test(key))));
+      positiveNumber(time) && isSyncKey(key)));
   }
   return state;
 }
@@ -137,7 +158,16 @@ function isExerciseId(id) {
 }
 
 function cleanExerciseIds(ids) {
-  return Array.isArray(ids) ? ids.filter(isExerciseId) : undefined;
+  return Array.isArray(ids) ? [...new Set(ids.filter(isExerciseId))] : [];
+}
+
+function isRoutineId(id) {
+  return typeof id === 'string' && /^routine_[\w-]+$/.test(id);
+}
+
+function isSyncKey(key) {
+  return SYNC_FIELDS.includes(key) || /^[wm]:\d{4}-\d{2}-\d{2}$/.test(key) ||
+    (key.startsWith('s:') && key.length < 240) || (key.startsWith('routines:') && isRoutineId(key.slice(9)));
 }
 
 export function workoutKey(workout) {
@@ -153,17 +183,26 @@ function stateStorageKey(account) {
 }
 
 function readSavedState(account) {
-  return normalizeState(JSON.parse(localStorage.getItem(stateStorageKey(account))));
+  const raw = localStorage.getItem(stateStorageKey(account));
+  const state = normalizeState(JSON.parse(raw));
+  lastStoredJson = raw;
+  return state;
 }
 
 export function loadState() {
   try {
     localAccount = localStorage.getItem(ACCOUNT_KEY);
-    AppState = readSavedState(localAccount);
+    return reloadCurrentState();
   } catch (err) {
     console.error('Failed to load IronLog data:', err);
     AppState = structuredClone(DEFAULT_STATE);
   }
+  savedState = structuredClone(AppState);
+  return AppState;
+}
+
+export function reloadCurrentState() {
+  AppState = readSavedState(localAccount);
   savedState = structuredClone(AppState);
   return AppState;
 }
@@ -194,40 +233,111 @@ export function setOnSaveListener(fn) {
   onSaveListener = fn;
 }
 
+function syncCollection(state, key) {
+  if (key === 'routines') return new Map(Object.entries(state.routines));
+  return new Map(state[key].map(entry => [key === 's' ? workoutKey(entry) : entry.d, entry]));
+}
+
+function mergeCollection(local, remote, key) {
+  const mine = syncCollection(local, key);
+  const theirs = syncCollection(remote, key);
+  for (const id of new Set([...mine.keys(), ...theirs.keys()])) {
+    const clock = `${key}:${id}`;
+    const mineAt = local._sync[clock] || 0;
+    const theirsAt = remote._sync[clock] || 0;
+    if (theirsAt > mineAt || (!mineAt && !theirsAt && !mine.has(id))) {
+      if (theirs.has(id)) mine.set(id, theirs.get(id));
+      else mine.delete(id);
+    }
+  }
+  if (key === 'routines') return Object.fromEntries(mine);
+  const entries = [...mine.values()];
+  return entries.sort(key === 's' ? compareWorkouts : (a, b) => a.d.localeCompare(b.d));
+}
+
+export function mergeTrainingStates(local, remote) {
+  if (!remote) return local;
+  const merged = { ...local, _sync: { ...local._sync } };
+  for (const [key, time] of Object.entries(remote._sync)) {
+    merged._sync[key] = Math.max(time, local._sync[key] || 0);
+  }
+  for (const key of SYNC_FIELDS) {
+    const mineAt = local._sync[key] || 0;
+    const theirsAt = remote._sync[key] || 0;
+    if (theirsAt > mineAt || (!mineAt && !theirsAt && local[key] === DEFAULT_STATE[key])) merged[key] = remote[key];
+  }
+  for (const key of ['w', 'm', 's', 'routines']) merged[key] = mergeCollection(local, remote, key);
+  merged.customExercises = { ...remote.customExercises, ...local.customExercises };
+  return merged;
+}
+
+function sameStateValue(left, right) {
+  return JSON.stringify(left) === JSON.stringify(right);
+}
+
 function stampLocalChanges() {
   const now = Date.now();
   const stamp = key => {
     AppState._sync[key] = Math.max(now, (AppState._sync[key] || 0) + 1);
   };
   for (const key of SYNC_FIELDS) {
-    if (JSON.stringify(AppState[key]) !== JSON.stringify(savedState[key])) stamp(key);
+    if (!sameStateValue(AppState[key], savedState[key])) stamp(key);
   }
-  for (const key of ['w', 'm']) {
-    const previous = new Map(savedState[key].map(entry => [entry.d, JSON.stringify(entry)]));
-    for (const entry of AppState[key]) {
-      if (previous.get(entry.d) !== JSON.stringify(entry)) stamp(`${key}:${entry.d}`);
-      previous.delete(entry.d);
+  for (const key of ['w', 'm', 's', 'routines']) {
+    const previous = syncCollection(savedState, key);
+    const latest = syncCollection(AppState, key);
+    for (const id of new Set([...previous.keys(), ...latest.keys()])) {
+      if (!sameStateValue(previous.get(id), latest.get(id))) stamp(`${key}:${id}`);
     }
-    for (const date of previous.keys()) stamp(`${key}:${date}`);
   }
 }
 
-export function saveState({ fromCloud = false } = {}) {
+export function getStorageError() {
+  return storageError;
+}
+
+export function isCurrentStorage(key) {
+  return key === stateStorageKey(localAccount);
+}
+
+export function saveState({ fromCloud = false, deviceOnly = false } = {}) {
+  storageError = null;
   try {
-    if (!fromCloud) stampLocalChanges();
-    localStorage.setItem(stateStorageKey(localAccount), JSON.stringify(AppState));
+    const syncable = !fromCloud && !deviceOnly;
+    if (syncable) stampLocalChanges();
+    const key = stateStorageKey(localAccount);
+    const onDisk = localStorage.getItem(key);
+    if (onDisk !== lastStoredJson && onDisk !== null) {
+      const other = normalizeState(JSON.parse(onDisk));
+      const merged = mergeTrainingStates(AppState, other);
+      for (const field of DEVICE_FIELDS) {
+        if (sameStateValue(AppState[field], savedState[field])) merged[field] = other[field];
+        else if (!sameStateValue(other[field], savedState[field]) && !sameStateValue(AppState[field], other[field])) {
+          storageError = 'This workout changed in another tab. Reload this tab before editing it again.';
+          return false;
+        }
+      }
+      Object.assign(AppState, merged);
+    }
+    const next = JSON.stringify(AppState);
+    if (next !== onDisk) localStorage.setItem(key, next);
+    lastStoredJson = next;
     savedState = structuredClone(AppState);
-    if (!fromCloud) onSaveListener?.();
+    if (syncable && next !== onDisk) onSaveListener?.();
     return true;
   } catch (err) {
     console.error('Failed to save IronLog data:', err);
+    storageError = 'This device could not save your changes. Free up storage or download a backup.';
     return false;
   }
 }
 
 export function replaceSyncedState(state) {
+  const previous = AppState;
   AppState = state;
-  return saveState({ fromCloud: true });
+  if (saveState({ fromCloud: true })) return true;
+  AppState = previous;
+  return false;
 }
 
 /**
@@ -360,7 +470,9 @@ export function importStateJson(jsonString) {
       throw new Error('The backup contains invalid log data.');
     }
     const previous = AppState;
-    AppState = normalizeState(parsed);
+    const imported = normalizeState(parsed);
+    AppState = mergeTrainingStates(AppState, imported);
+    if (!AppState.a) AppState.a = imported.a;
     if (!saveState()) {
       AppState = previous;
       throw new Error('The backup could not be saved on this device.');
@@ -379,12 +491,13 @@ export function exportWorkoutsCsv(exercisesDict) {
     return false;
   }
 
-  const rows = [['Date', 'Workout', 'Duration (min)', 'Exercise', 'Weight (kg)', 'Weight (lbs)', 'Reps']];
+  const rows = [['Date', 'Workout', 'Duration (min)', 'Exercise', 'Weight (kg)', 'Weight (lbs)', 'Reps', 'Set type', 'Workout notes']];
   for (const session of AppState.s) {
     const duration = session.end && session.start ? Math.max(0, Math.round((session.end - session.start) / 60000)) : '';
     for (const set of session.sets) {
       const exName = exercisesDict[set.ex]?.name || set.ex;
-      rows.push([session.d, session.n, duration, exName, set.w, +(set.w * 2.20462).toFixed(1), set.r]);
+      rows.push([session.d, session.n, duration, exName, set.w, +(set.w * 2.20462).toFixed(1), set.r,
+        set.type === 'warmup' ? 'Warm-up' : 'Working', session.notes || '']);
     }
   }
   const csv = rows.map(row => row.map(value => {

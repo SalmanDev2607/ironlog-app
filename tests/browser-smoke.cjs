@@ -1,0 +1,268 @@
+const assert = require('node:assert/strict');
+const { createServer } = require('node:http');
+const { readFileSync } = require('node:fs');
+const { join, extname, resolve, relative } = require('node:path');
+const { chromium } = require(process.env.IRONLOG_PLAYWRIGHT_MODULE || 'playwright');
+
+const root = resolve(__dirname, '..');
+const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
+const srv = createServer((req, res) => {
+  const url = new URL(req.url, 'http://localhost');
+  const path = resolve(root, url.pathname.replace(/^\/ironlog-app\//, '') || 'index.html');
+  if (relative(root, path).startsWith('..')) { res.writeHead(404).end(); return; }
+  try {
+    const body = readFileSync(path);
+    res.setHeader('Content-Type', types[extname(path)] || 'application/octet-stream');
+    res.end(body);
+  } catch {
+    res.writeHead(404).end();
+  }
+});
+
+const fakeClient = `
+window.supabase = {
+  createClient() {
+    let subscriber;
+    let session = null;
+    const rows = new Map();
+    return {
+      auth: {
+        onAuthStateChange(fn) {
+          subscriber = fn;
+          queueMicrotask(() => fn('INITIAL_SESSION', session));
+          return { data: { subscription: { unsubscribe() { subscriber = null; } } } };
+        },
+        async signInWithPassword({ email }) {
+          session = { user: { id: email, email, app_metadata: {} } };
+          subscriber?.('SIGNED_IN', session);
+          return { data: { session } };
+        },
+        async setSession() {
+          session = { user: { id: 'recovery@example.test', email: 'recovery@example.test' } };
+          return { data: { session } };
+        },
+        async getSession() { return { data: { session } }; },
+        async updateUser() { return {}; },
+        async resetPasswordForEmail() { return {}; },
+        async signOut() { session = null; subscriber?.('SIGNED_OUT', null); return {}; },
+        async stopAutoRefresh() {}
+      },
+      from() {
+        const q = {
+          equals: {},
+          eq(k, v) { this.equals[k] = v; return this; },
+          select() { return this; },
+          update(row) { this.row = row; return this; },
+          async insert(row) { rows.set(row.user_id, structuredClone(row)); return {}; },
+          async maybeSingle() {
+            const id = this.equals.user_id;
+            if (!this.row) return { data: rows.get(id) || null };
+            if (rows.get(id)?.updated_at !== this.equals.updated_at) return { data: null };
+            rows.set(id, structuredClone(this.row));
+            return { data: { user_id: id } };
+          }
+        };
+        return q;
+      }
+    };
+  }
+};
+`;
+
+(async () => {
+  await new Promise(resolve => srv.listen(0, '127.0.0.1', resolve));
+  const app = 'http://127.0.0.1:' + srv.address().port + '/ironlog-app/';
+  const browser = await chromium.launch({ executablePath: process.env.IRONLOG_CHROME_PATH });
+  try {
+    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true });
+    await ctx.route('https://cdn.jsdelivr.net/**', route => route.abort());
+    await ctx.route('https://fonts.googleapis.com/**', route => route.abort());
+    const page = await ctx.newPage();
+    const errors = [];
+    page.on('pageerror', err => errors.push(err.message));
+    await page.goto(app + '?tab=today');
+    await page.getByRole('button', { name: 'Continue on this device' }).click();
+    await page.getByRole('button', { name: 'Go to Today' }).click();
+    await page.locator('#workoutPlan').selectOption('4');
+    await page.getByRole('button', { name: 'Start workout' }).click();
+    const weight = page.locator('input[id^="w_"]').first();
+    const reps = page.locator('input[id^="r_"]').first();
+    await weight.fill('0');
+    await reps.fill('8');
+    await reps.press('Enter');
+    await page.getByText('× 8 reps').first().waitFor();
+    await page.getByRole('button', { name: 'Pause rest timer' }).click();
+    await page.getByRole('button', { name: 'Resume rest timer' }).waitFor();
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
+
+    await page.reload();
+    await page.getByRole('button', { name: 'Finish Workout' }).click();
+    await page.getByRole('button', { name: 'Progress', exact: true }).click();
+    await page.getByText(/Pull B.*|1 sets/).first().waitFor();
+    await page.getByRole('button', { name: 'Show back' }).click();
+    await page.getByText('Back view', { exact: true }).waitFor();
+    await page.getByRole('button', { name: 'Exercises', exact: true }).click();
+    const search = page.locator('#exerciseSearch');
+    await search.pressSequentially('bench');
+    assert.equal(await search.inputValue(), 'bench');
+    assert.equal(await search.evaluate(el => document.activeElement === el), true);
+    await page.getByRole('button', { name: 'Add exercise' }).click();
+    await page.getByLabel('Exercise Name').fill('<b>Custom lift</b>');
+    await page.getByRole('button', { name: 'Save Exercise' }).click();
+    await search.fill('custom lift');
+    await page.getByText('<b>Custom lift</b>', { exact: true }).waitFor();
+    assert.equal(await page.locator('#exerciseResults b b').count(), 0);
+    await page.getByRole('button', { name: 'Settings', exact: true }).click();
+    const backup = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download backup' }).click();
+    assert.match((await backup).suggestedFilename(), /^ironlog-backup-/);
+    const csv = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Export workouts (CSV)' }).click();
+    assert.match((await csv).suggestedFilename(), /^ironlog-workouts-/);
+    await page.evaluate(async () => { await navigator.serviceWorker.ready; });
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller);
+    await ctx.setOffline(true);
+    await page.goto(app + 'index.html?tab=progress');
+    await page.getByRole('heading', { name: 'Workout History' }).waitFor();
+    assert.deepEqual(errors, []);
+    await ctx.close();
+    console.log('PASS mobile workout, reload, bodyweight set, rest pause, exercise search, safe display, exports, and installed PWA offline startup');
+
+    const workoutContext = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true });
+    await workoutContext.route('https://cdn.jsdelivr.net/**', route => route.abort());
+    await workoutContext.route('https://fonts.googleapis.com/**', route => route.abort());
+    const training = await workoutContext.newPage();
+    const trainingErrors = [];
+    training.on('pageerror', err => trainingErrors.push(err.message));
+    await training.goto(app);
+    await training.getByRole('button', { name: 'Continue on this device' }).click();
+    await training.getByRole('button', { name: 'Go to Today' }).click();
+    await training.getByRole('button', { name: 'My routines' }).click();
+    const workoutDialog = training.getByRole('dialog');
+    await workoutDialog.getByRole('button', { name: 'New routine' }).click();
+    await workoutDialog.getByLabel('Routine name').fill('Gym strength');
+    await workoutDialog.getByLabel('Add an exercise').selectOption('bp');
+    await workoutDialog.getByLabel('Add an exercise').selectOption('lt');
+    await workoutDialog.getByRole('button', { name: 'Move exercise 2 up' }).click();
+    await workoutDialog.getByRole('button', { name: 'Save routine' }).click();
+    await workoutDialog.getByRole('button', { name: 'Use today' }).click();
+    await training.getByRole('heading', { name: 'Gym strength' }).waitFor();
+    const lifts = training.locator('#app .c h3');
+    assert.match(await lifts.first().textContent(), /Lat Pulldown/i);
+    await training.getByRole('button', { name: 'Start workout' }).click();
+    await training.getByRole('button', { name: 'Plate calculator' }).click();
+    await workoutDialog.getByLabel('Total weight (kg)').fill('101');
+    await workoutDialog.getByText('100 kg total', { exact: true }).waitFor();
+    await workoutDialog.getByRole('button', { name: 'Close' }).click();
+    await training.getByLabel('Workout notes').fill('Controlled tempo');
+    await training.getByLabel('Workout notes').press('Tab');
+
+    const bench = training.locator('.c').filter({ has: training.locator('#w_bp') });
+    await bench.locator('#w_bp').fill('100');
+    await bench.locator('#r_bp').fill('2');
+    await bench.getByRole('button', { name: 'Log warm-up' }).click();
+    await bench.getByText('0 / 3 working sets', { exact: true }).waitFor();
+    await bench.locator('#w_bp').fill('65');
+    await bench.locator('#r_bp').fill('8');
+    await bench.getByRole('button', { name: 'Log set', exact: true }).click();
+    await bench.getByRole('button', { name: 'Edit set 2' }).click();
+    await workoutDialog.getByLabel('Weight (kg)').fill('70');
+    await workoutDialog.getByRole('button', { name: 'Save set' }).click();
+    assert.equal(await training.evaluate(() => document.documentElement.scrollWidth), 360);
+    await training.reload();
+    await training.getByRole('button', { name: 'Finish Workout' }).click();
+    await training.getByRole('button', { name: 'Progress', exact: true }).click();
+    await training.getByRole('region', { name: 'Training calendar' }).getByRole('button', { name: /, 1 workout$/ }).click();
+    await training.locator('.history-item').filter({ hasText: 'Gym strength' }).click();
+    await workoutDialog.getByText('Controlled tempo').waitFor();
+    await workoutDialog.getByText('Warm-up', { exact: true }).waitFor();
+    await workoutDialog.getByRole('button', { name: 'Close' }).click();
+    await training.getByLabel('View records and past sets').selectOption('bp');
+    await workoutDialog.getByText('Heaviest working set').waitFor();
+    await workoutDialog.locator('.exercise-records').getByText('70 kg × 8', { exact: true }).waitFor();
+    assert.equal(await workoutDialog.getByText('100 kg × 2', { exact: true }).count(), 0);
+    await workoutDialog.getByRole('button', { name: 'Close' }).click();
+    await training.getByRole('button', { name: 'Today', exact: true }).click();
+    await training.getByRole('button', { name: 'Start workout' }).click();
+    assert.equal(await training.locator('#w_bp').inputValue(), '70');
+    assert.equal(await training.locator('#r_bp').inputValue(), '8');
+    assert.deepEqual(trainingErrors, []);
+    await workoutContext.close();
+    console.log('PASS ordered routines, workout notes, plate calculator, warm-ups, editable sets, exercise records, calendar filtering, and working-set suggestions');
+
+    const desktop = await browser.newContext({ viewport: { width: 1280, height: 900 } });
+    await desktop.route('https://cdn.jsdelivr.net/**', route => route.fulfill({ contentType: 'application/javascript', body: fakeClient }));
+    await desktop.route('https://fonts.googleapis.com/**', route => route.abort());
+    const auth = await desktop.newPage();
+    const authErrors = [];
+    auth.on('pageerror', err => authErrors.push(err.message));
+    await auth.goto(app);
+
+    const invalidEmail = auth.getByLabel('Email address');
+    await invalidEmail.fill('75.0');
+    await auth.getByLabel('Password', { exact: true }).fill('test-password');
+    await auth.locator('#auth_submit_btn').click();
+    await auth.getByRole('alert').filter({ hasText: 'Enter a valid email address.' }).waitFor();
+    assert.equal(await invalidEmail.getAttribute('aria-invalid'), 'true');
+    assert.equal(await invalidEmail.getAttribute('autocomplete'), 'section-ironlog-auth username');
+    assert.equal(await invalidEmail.evaluate(el => document.activeElement === el), true);
+    await auth.getByRole('button', { name: 'Forgot password?' }).click();
+    const resetEmail = auth.locator('#fp_email');
+    await resetEmail.fill('75.0');
+    await auth.getByRole('button', { name: 'Send reset link' }).click();
+    await auth.getByRole('dialog').getByRole('alert').filter({ hasText: 'Enter a valid email address.' }).waitFor();
+    await auth.getByRole('button', { name: /Back to Sign In/ }).click();
+    console.log('PASS numeric autofill values are rejected by sign-in and password reset without calling Supabase');
+    async function signIn(email) {
+      await auth.getByLabel('Email address').fill(email);
+      await auth.getByLabel('Password', { exact: true }).fill('smoke-test');
+      await auth.getByLabel('Password', { exact: true }).press('Enter');
+    }
+    await signIn('one@example.test');
+    await auth.getByRole('button', { name: 'Go to Today' }).click();
+    await auth.locator('#workoutPlan').selectOption('0');
+    await auth.getByRole('button', { name: 'Start workout' }).click();
+    await auth.getByRole('button', { name: 'Settings', exact: true }).click();
+    await auth.getByRole('button', { name: 'Sync now' }).click();
+    await auth.getByRole('button', { name: 'Sign out' }).click();
+    await signIn('two@example.test');
+    await auth.getByRole('heading', { name: 'Set up your training profile' }).waitFor();
+    await auth.getByRole('button', { name: 'Go to Today' }).click();
+    await auth.getByRole('button', { name: 'Settings', exact: true }).click();
+    await auth.getByRole('button', { name: 'Sign out' }).click();
+    await signIn('one@example.test');
+    await auth.getByRole('button', { name: 'Today', exact: true }).click();
+    await auth.getByRole('button', { name: 'Finish Workout' }).waitFor();
+    await auth.goto(app + '?tab=today#access_token=test-access&refresh_token=test-refresh&type=recovery');
+    await auth.getByRole('heading', { name: /Set New Password/ }).waitFor();
+    assert.equal(new URL(auth.url()).hash, '');
+    await auth.getByLabel('New password', { exact: true }).fill('smoke-test-2');
+    await auth.getByLabel('Confirm new password').fill('smoke-test-2');
+    await auth.getByRole('button', { name: 'Update password' }).click();
+    await auth.getByRole('status').filter({ hasText: 'Password updated' }).waitFor();
+    assert.deepEqual(authErrors, []);
+    await desktop.close();
+    console.log('PASS desktop email sign-in, account isolation, active-workout preservation, manual sync, and password recovery with simulated Supabase');
+
+    const standalone = await browser.newContext({ offline: true });
+    const file = await standalone.newPage();
+    const fileErrors = [];
+    file.on('pageerror', err => fileErrors.push(err.message));
+    await file.goto('file://' + join(root, 'standalone.html'));
+    await file.getByRole('button', { name: 'Continue on this device' }).click();
+    await file.getByRole('button', { name: 'Go to Today' }).click();
+    await file.locator('#workoutPlan').selectOption('10');
+    await file.getByRole('button', { name: 'Start workout' }).click();
+    await file.getByRole('button', { name: 'Finish Workout' }).waitFor();
+    assert.deepEqual(fileErrors, []);
+    await standalone.close();
+    console.log('PASS offline standalone file opens and starts a workout');
+  } finally {
+    await browser.close();
+    srv.close();
+  }
+})().catch(err => {
+  console.error(err);
+  srv.close();
+  process.exitCode = 1;
+});

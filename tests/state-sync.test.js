@@ -87,3 +87,82 @@ test('invalid backup arrays do not overwrite the existing log', async () => {
   assert.equal(importStateJson('{"w":null}').success, false);
   assert.equal(getState().w[0].w, 72);
 });
+
+test('deleting a routine survives sync with an older device', async () => {
+  const { getState, normalizeState, saveState } = await stateModule;
+  const { mergeStates } = await syncModule;
+  const id = 'routine_starter';
+  const routine = { name: 'Starter', exerciseIds: ['bp', 'lt'] };
+  getState().routines[id] = routine;
+  assert.equal(saveState(), true);
+  const old = normalizeState(JSON.parse(disk.get('il')));
+  delete getState().routines[id];
+  assert.equal(saveState(), true);
+  const current = normalizeState(JSON.parse(disk.get('il')));
+  assert.deepEqual(mergeStates(old, current).routines, {});
+  assert.deepEqual(mergeStates(current, old).routines, {});
+});
+
+test('backup imports merge workouts, routine exercise ordering and notes into the current log', async () => {
+  const { getState, importStateJson, normalizeState, saveState } = await stateModule;
+  const workout = { d: '2026-12-06', n: 'Push A', start: 100, notes: 'Tempo felt good', sets: [{ ex: 'bp', w: 40, r: 8, type: 'warmup' }] };
+  getState().w.push({ d: '2026-12-09', w: 78 });
+  getState().s.push(workout);
+  assert.equal(saveState(), true);
+  assert.equal(importStateJson(JSON.stringify({
+    w: [{ d: '2026-12-08', w: 77 }],
+    routines: { routine_card: { name: 'Card', exerciseIds: ['lt', 'bp', 'lt'] } }
+  })).success, true);
+  const reloaded = normalizeState(JSON.parse(disk.get('il')));
+  assert.deepEqual(reloaded.w.map(entry => entry.w), [77, 78]);
+  assert.deepEqual(reloaded.s, [workout]);
+  assert.deepEqual(reloaded.routines.routine_card.exerciseIds, ['lt', 'bp']);
+});
+
+test('stale tabs merge independent updates and protect an active workout from conflicting edits', async () => {
+  const { getState, getStorageError, saveState } = await stateModule;
+  getState().a = { start: 1234, sets: [] };
+  assert.equal(saveState(), true);
+  const otherTab = JSON.parse(disk.get('il'));
+  otherTab.w.push({ d: '2026-12-06', w: 91 });
+  disk.set('il', JSON.stringify(otherTab));
+  getState().w.push({ d: '2026-12-07', w: 90 });
+  assert.equal(saveState(), true);
+  assert.deepEqual(getState().w.map(entry => entry.w), [91, 90]);
+
+  const newer = JSON.parse(disk.get('il'));
+  newer.a.sets.push({ ex: 'bp', w: 80, r: 10 });
+  disk.set('il', JSON.stringify(newer));
+  getState().a.sets.push({ ex: 'bp', w: 55, r: 8 });
+  assert.equal(saveState(), false);
+  assert.match(getStorageError(), /another tab/);
+  assert.equal(JSON.parse(disk.get('il')).a.sets[0].w, 80);
+});
+
+test('training records and suggestions exclude warm-ups and distinguish bodyweight from loaded work', async () => {
+  const { getExerciseProgress, getLatestExerciseSets, getScheduledWorkout } = await import('../js/exercises.js');
+  const { normalizeState } = await stateModule;
+  const sessions = [
+    { d: '2026-12-05', n: 'Mixed', start: 100, sets: [{ ex: 'bp', w: 50, r: 10 }, { ex: 'bp', w: 45, r: 11 }, { ex: 'pu_pull', w: 0, r: 4 }] },
+    { d: '2026-12-08', n: 'Pull A', start: 200, sets: [{ ex: 'bp', w: 100, r: 1, type: 'warmup' }, { ex: 'pu_pull', w: 0, r: 8 }] }
+  ];
+  const data = normalizeState({
+    s: sessions, routines: { routine_upper: { name: 'Upper', exerciseIds: ['bp', 'lt'] } },
+    ov: { d: '2026-12-10', r: 'routine_upper' }
+  });
+  assert.deepEqual(getScheduledWorkout(data, new Date(2026, 11, 10, 12)), ['Upper', ['bp', 'lt']]);
+  const bench = getExerciseProgress('bp', data.s);
+  assert.equal(bench.heaviest.w, 50);
+  assert.equal(bench.estimatedMax.weight, 50 * (1 + 10 / 30));
+  assert.equal(bench.history.length, 1);
+  assert.equal(getExerciseProgress('pu_pull', data.s).mostBodyweightReps.r, 8);
+  assert.equal(getLatestExerciseSets(['bp'], data.s).get('bp').sets.at(-1).w, 45);
+});
+
+test('plate calculator keeps the load symmetric and uses the fewest plates for the selected load', async () => {
+  const { calculateBarbellLoad } = await import('../js/exercises.js');
+  assert.deepEqual(calculateBarbellLoad(165, 45, 'lbs'), { total: 165, plates: [[35, 1], [25, 1]] });
+  assert.deepEqual(calculateBarbellLoad(101, 20, 'kg'), { total: 100, plates: [[25, 1], [15, 1]] });
+  assert.deepEqual(calculateBarbellLoad(20, 20, 'kg'), { total: 20, plates: [] });
+  assert.equal(calculateBarbellLoad(10, 20, 'kg'), null);
+});

@@ -1177,7 +1177,14 @@ export function getLocalDate(date = new Date()) {
 }
 
 export function getScheduledWorkout(state, date = new Date()) {
-  if (state?.ov?.d === getLocalDate(date)) return WORKOUT_SPLITS[state.ov.i] || null;
+  if (state?.ov?.d === getLocalDate(date)) {
+    if (state.ov.r) {
+      const routine = state.routines?.[state.ov.r];
+      if (routine) return [routine.name, routine.exerciseIds];
+    } else {
+      return WORKOUT_SPLITS[state.ov.i] || null;
+    }
+  }
   const index = (date.getDay() + 6) % 7;
   return index < 6 ? WORKOUT_SPLITS[index] : null;
 }
@@ -1213,6 +1220,7 @@ export function getMuscleRecovery(muscle, state, exercisesDict = DEFAULT_EXERCIS
     if (!Number.isFinite(session.end)) continue;
     let setsForMuscle = 0;
     for (const s of session.sets) {
+      if (s.type === 'warmup') continue;
       const ex = exercisesDict[s.ex] || state.customExercises?.[s.ex];
       if (ex?.primary === muscle) setsForMuscle++;
       if (setsForMuscle >= 3) break;
@@ -1260,15 +1268,85 @@ export function getTargetSets(muscle, state) {
 /**
  * Calculates suggested starting weight for an exercise
  */
-export function getSuggestedWeight(exId, state, exercisesDict = DEFAULT_EXERCISES) {
-  if (!state) return 0;
-  // Check previous logged sets for this exercise
-  if (state.s && state.s.length) {
-    for (let i = state.s.length - 1; i >= 0; i--) {
-      const match = state.s[i].sets?.findLast(s => s.ex === exId);
-      if (match && Number.isFinite(match.w)) return match.w;
+export function getLatestExerciseSets(exerciseIds, sessions) {
+  const needed = new Set(exerciseIds);
+  const latest = new Map();
+  for (let i = sessions.length - 1; i >= 0 && needed.size; i--) {
+    const { d, sets } = sessions[i];
+    const found = new Map();
+    for (const set of sets) {
+      if (set.type === 'warmup' || !needed.has(set.ex)) continue;
+      if (!found.has(set.ex)) found.set(set.ex, []);
+      found.get(set.ex).push(set);
+    }
+    for (const [id, matching] of found) {
+      latest.set(id, { date: d, sets: matching });
+      needed.delete(id);
     }
   }
+  return latest;
+}
+
+export function getExerciseProgress(exId, sessions) {
+  let heaviest = null;
+  let mostBodyweightReps = null;
+  let estimatedMax = null;
+  const history = [];
+  for (const session of sessions) {
+    const sets = session.sets.filter(set => set.ex === exId && set.type !== 'warmup');
+    if (!sets.length) continue;
+    let bestWeight = 0;
+    for (const set of sets) {
+      bestWeight = Math.max(bestWeight, set.w);
+      if (set.w === 0) {
+        if (!mostBodyweightReps || set.r > mostBodyweightReps.r) mostBodyweightReps = { ...set, date: session.d };
+        continue;
+      }
+      if (!heaviest || set.w > heaviest.w || (set.w === heaviest.w && set.r > heaviest.r)) {
+        heaviest = { ...set, date: session.d };
+      }
+      if (set.r > 12) continue;
+      const estimate = set.r === 1 ? set.w : set.w * (1 + set.r / 30);
+      if (!estimatedMax || estimate > estimatedMax.weight) estimatedMax = { weight: estimate, date: session.d };
+    }
+    history.push({ date: session.d, name: session.n, sets, bestWeight });
+  }
+  return { heaviest, mostBodyweightReps, estimatedMax, history };
+}
+
+const IRONLOG_PLATES = { kg: [25, 20, 15, 10, 5, 2.5, 1.25], lbs: [45, 35, 25, 10, 5, 2.5] };
+
+export function calculateBarbellLoad(total, bar, unit) {
+  const plates = IRONLOG_PLATES[unit];
+  if (!plates || !Number.isFinite(total) || !Number.isFinite(bar) || bar <= 0 || total < bar || total > 1000) return null;
+  // Quarter units keep standard plates and symmetric loading exact.
+  const target = Math.floor((total - bar) * 2 + 1e-9);
+  const counts = Array(target + 1).fill(Infinity);
+  const path = Array(target + 1).fill(0);
+  counts[0] = 0;
+  for (let load = 1; load <= target; load++) {
+    for (const plate of plates) {
+      const step = plate * 4;
+      if (load >= step && counts[load - step] + 1 < counts[load]) {
+        path[load] = plate;
+        counts[load] = counts[load - step] + 1;
+      }
+    }
+  }
+  let actual = target;
+  while (!Number.isFinite(counts[actual])) actual--;
+  const perSide = {};
+  for (let remaining = actual; remaining > 0; remaining -= path[remaining] * 4) {
+    const plate = path[remaining];
+    perSide[plate] = (perSide[plate] || 0) + 1;
+  }
+  return { total: bar + actual / 2, plates: plates.filter(plate => perSide[plate]).map(plate => [plate, perSide[plate]]) };
+}
+
+export function getSuggestedWeight(exId, state, exercisesDict = DEFAULT_EXERCISES, previous) {
+  if (!state) return 0;
+  const last = previous === undefined ? getLatestExerciseSets([exId], state.s || []).get(exId) : previous;
+  if (last?.sets.length) return last.sets.at(-1).w;
 
   // Fallback to bodyweight formula
   const ex = exercisesDict[exId] || state.customExercises?.[exId];
