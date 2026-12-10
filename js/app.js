@@ -1815,7 +1815,7 @@ window.IronLog = {
     const today = getTodayDate();
     const start = Math.max(Date.now(), (state.s.at(-1)?.start || 0) + 1);
     const ids = getWorkoutExerciseIds(workout);
-    state.a = { d: today, n: workout[0], start, exerciseIds: ids, sets: [] };
+    state.a = { key: createLocalId('workout'), d: today, n: workout[0], start, exerciseIds: ids, sets: [] };
     if (state.ov?.d === today && state.ov.r) state.a.routineId = state.ov.r;
     if (!saveLocalChanges({ deviceOnly: true })) { state.a = null; return; }
     triggerHaptic([100]);
@@ -1834,6 +1834,7 @@ window.IronLog = {
     if (hasSets) {
       const performed = new Set(active.sets.map(set => set.ex));
       const completed = {
+        key: active.key || workoutKey({ d: active.d || getTodayDate(new Date(active.start)), start: active.start }),
         d: active.d || getTodayDate(new Date(active.start)),
         n: active.n || getTodayWorkout()?.[0] || 'Workout',
         start: active.start,
@@ -2014,8 +2015,83 @@ window.IronLog = {
       </section>`).join('')}
       <div class="data-actions dialog-actions">
         ${workout.sets.length ? `<button data-workout-key="${escapeMarkup(key)}" onclick="IronLog.copyPlanToRoutine(this.dataset.workoutKey)">Save as routine</button>` : ''}
+        <button class="g" data-workout-key="${escapeMarkup(key)}" onclick="IronLog.editWorkout(this.dataset.workoutKey)">Edit workout</button>
         <button class="g" onclick="IronLog.closeModal()">Close</button>
       </div>`);
+  },
+
+  editWorkout(key) {
+    const state = getState();
+    const workout = state.s.find(session => workoutKey(session) === key);
+    if (!workout) return;
+    const all = getAllExercises();
+    const unit = state.wu;
+    openModal(`
+      <h2>Edit workout</h2>
+      <form data-workout-key="${escapeMarkup(key)}" onsubmit="event.preventDefault(); IronLog.saveWorkoutEdit(this.dataset.workoutKey)">
+        <label for="editWorkoutName">Workout name</label>
+        <input id="editWorkoutName" maxlength="80" value="${escapeMarkup(workout.n)}" required>
+        <label for="editWorkoutDate">Workout date</label>
+        <input id="editWorkoutDate" type="date" min="1900-01-01" max="${getTodayDate()}" value="${workout.d}" required>
+        <label for="editWorkoutNotes">Workout notes</label>
+        <textarea id="editWorkoutNotes" maxlength="1000" rows="3">${escapeMarkup(workout.notes)}</textarea>
+        ${workout.sets.map((set, i) => {
+          const value = +(unit === 'lbs' ? set.w * 2.20462 : set.w).toFixed(2);
+          return `<fieldset class="workout-edit-set">
+            <legend>${escapeMarkup(all[set.ex]?.name || set.ex)} · Set ${i + 1}</legend>
+            <div class="gr">
+              <div><label for="historyWeight${i}">Weight (${unit})</label>
+                <input id="historyWeight${i}" type="number" inputmode="decimal" min="0" step="any" value="${value}" required></div>
+              <div><label for="historyReps${i}">Reps</label>
+                <input id="historyReps${i}" type="number" inputmode="numeric" min="1" value="${set.r}" required></div>
+            </div>
+            <label for="historyType${i}">Set type</label>
+            <select id="historyType${i}">
+              <option value="working">Working set</option><option value="warmup" ${set.type === 'warmup' ? 'selected' : ''}>Warm-up</option>
+            </select>
+          </fieldset>`;
+        }).join('')}
+        <div class="data-actions dialog-actions">
+          <button type="submit">Save changes</button>
+          <button type="button" class="g" data-workout-key="${escapeMarkup(key)}" onclick="IronLog.showWorkoutDetails(this.dataset.workoutKey)">Cancel</button>
+        </div>
+      </form>`);
+  },
+
+  saveWorkoutEdit(key) {
+    const state = getState();
+    const session = state.s.find(workout => workoutKey(workout) === key);
+    if (!session) return;
+    const name = $('editWorkoutName').value.trim();
+    if (!name || !$('editWorkoutDate').validity.valid) return showToast('Enter a workout name and a valid date.');
+    const date = $('editWorkoutDate').value;
+    const sets = session.sets.map((set, i) => {
+      const w = parseWeightInput($('historyWeight' + i).value, state.wu, true);
+      const r = Number($('historyReps' + i).value);
+      if (w === null || !Number.isInteger(r) || r < 1) return null;
+      const next = { ex: set.ex, w, r };
+      if ($('historyType' + i).value === 'warmup') next.type = 'warmup';
+      return next;
+    });
+    if (sets.some(set => set === null)) return showToast('Enter a valid weight and rep count for every set.');
+    const next = { ...session, key, d: date, n: name, notes: $('editWorkoutNotes').value.trim(), sets };
+    if (session.start && date !== session.d) {
+      const days = Math.round((Date.parse(date) - Date.parse(session.d)) / 86400000);
+      const start = new Date(session.start);
+      start.setDate(start.getDate() + days);
+      next.start = Number(start);
+      if (Number.isFinite(session.end)) next.end = next.start + (session.end - session.start);
+    }
+    const previous = state.s;
+    state.s = state.s.map(workout => workout === session ? next : workout).sort(compareWorkouts);
+    if (!saveLocalChanges()) { state.s = previous; return; }
+    if (historyDay === session.d) {
+      historyDay = date;
+      historyMonth = date.slice(0, 7);
+    }
+    renderApp();
+    IronLog.showWorkoutDetails(key);
+    showToast('Workout updated.');
   },
 
   showExerciseProgress(exId) {

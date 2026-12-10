@@ -25,6 +25,11 @@ function getAudioContext() {
   return audioCtx;
 }
 
+function unlockRestAudio() {
+  if (!getState().soundEnabled) return;
+  try { getAudioContext(); } catch (err) { console.warn('Timer audio unavailable:', err); }
+}
+
 /**
  * Play a double chime sound when timer completes
  */
@@ -107,9 +112,7 @@ export function resumeSavedRestTimer(snapshot, onTick, onComplete, unlockAudio =
   onRestTickCallback = onTick;
   onRestCompleteCallback = onComplete;
   // Unlock audio during the tap that starts the timer.
-  if (unlockAudio && getState().soundEnabled) {
-    try { getAudioContext(); } catch (err) { console.warn('Timer audio unavailable:', err); }
-  }
+  if (unlockAudio) unlockRestAudio();
   restTimerInterval = setInterval(() => {
     if (!isRestPaused) tickRestTimer();
   }, 250);
@@ -124,8 +127,10 @@ export function getRestTimerSnapshot() {
 
 export function togglePauseRestTimer() {
   if (!isRestTimerRunning()) return false;
-  if (isRestPaused) restDeadline = Date.now() + pausedSeconds * 1000;
-  else {
+  if (isRestPaused) {
+    restDeadline = Date.now() + pausedSeconds * 1000;
+    unlockRestAudio();
+  } else {
     pausedSeconds = getRestTimeRemaining();
     if (pausedSeconds === 0) { tickRestTimer(); return false; }
   }

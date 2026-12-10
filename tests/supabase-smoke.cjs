@@ -1,7 +1,6 @@
 const assert = require('node:assert/strict');
-const { createServer } = require('node:http');
+const { createAppServer } = require('../server.js');
 const { readFileSync } = require('node:fs');
-const { resolve, extname, relative } = require('node:path');
 const { randomUUID } = require('node:crypto');
 const { chromium } = require(process.env.IRONLOG_PLAYWRIGHT_MODULE || 'playwright');
 
@@ -16,19 +15,7 @@ for (const origin of [project, mailpit]) {
 const app = 'http://127.0.0.1:56310/ironlog-app/';
 const key = config.PUBLISHABLE_KEY || config.ANON_KEY;
 assert.ok(key, 'Need a local publishable key');
-const root = resolve(__dirname, '..');
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
-const server = createServer((req, res) => {
-  const url = new URL(req.url, app);
-  const file = resolve(root, url.pathname.replace(/^\/ironlog-app\//, '') || 'index.html');
-  if (relative(root, file).startsWith('..')) { res.writeHead(404).end(); return; }
-  try {
-    res.setHeader('Content-Type', types[extname(file)] || 'application/octet-stream');
-    res.end(readFileSync(file));
-  } catch {
-    res.writeHead(404).end();
-  }
-});
+const server = createAppServer({ basePath: '/ironlog-app/' });
 
 async function linkFor(email, subject) {
   for (let i = 0; i < 35; i++) {
@@ -87,14 +74,19 @@ async function linkFor(email, subject) {
       await page.getByRole('button', { name: 'Go to Today' }).click();
     }
 
+    async function logWorkout(page, plan, exercise, weight) {
+      await page.getByRole('button', { name: 'Today', exact: true }).click();
+      await page.locator('#workoutPlan').selectOption(plan);
+      await page.getByRole('button', { name: 'Start workout' }).click();
+      await page.locator('#w_' + exercise).fill(String(weight));
+      await page.locator('#r_' + exercise).fill('8');
+      await page.locator('#r_' + exercise).press('Enter');
+      await page.getByRole('button', { name: 'Finish Workout' }).click();
+    }
+
     const first = await createPage();
     await register(first, email);
-    await first.locator('#workoutPlan').selectOption('0');
-    await first.getByRole('button', { name: 'Start workout' }).click();
-    await first.locator('#w_bp').fill('60');
-    await first.locator('#r_bp').fill('8');
-    await first.locator('#r_bp').press('Enter');
-    await first.getByRole('button', { name: 'Finish Workout' }).click();
+    await logWorkout(first, '0', 'bp', 60);
     await first.getByRole('button', { name: 'Settings', exact: true }).click();
     await first.getByRole('button', { name: 'Sync now' }).click();
     await first.getByRole('status').filter({ hasText: 'Cloud backup is up to date' }).waitFor();
@@ -104,6 +96,20 @@ async function linkFor(email, subject) {
     await second.getByRole('button', { name: 'Progress', exact: true }).click();
     await second.locator('.history-item').filter({ hasText: 'Push A' }).waitFor();
     assert.equal(await second.locator('.history-item').count(), 1);
+    await Promise.all([first.context().setOffline(true), second.context().setOffline(true)]);
+    await Promise.all([logWorkout(first, '1', 'lt', 55), logWorkout(second, '2', 'sq', 75)]);
+    await Promise.all([first.context().setOffline(false), second.context().setOffline(false)]);
+    for (const page of [first, second]) {
+      await page.getByRole('button', { name: 'Settings', exact: true }).click();
+      await page.getByRole('button', { name: 'Sync now' }).click();
+    }
+    await first.getByRole('button', { name: 'Sync now' }).click();
+    for (const page of [first, second]) {
+      await page.getByRole('button', { name: 'Progress', exact: true }).click();
+      await page.locator('.history-item').filter({ hasText: 'Legs A' }).waitFor();
+      await page.locator('.history-item').filter({ hasText: 'Pull A' }).waitFor();
+      assert.equal(await page.locator('.history-item').count(), 3);
+    }
     await second.getByRole('button', { name: 'Settings', exact: true }).click();
     await second.getByRole('button', { name: 'Sign out' }).click();
     await second.getByRole('button', { name: 'Forgot password?' }).click();
@@ -135,7 +141,7 @@ async function linkFor(email, subject) {
     await third.getByText('Your completed workouts will appear here.').waitFor();
     assert.equal(await third.locator('.history-item').count(), 0);
     assert.deepEqual(errors, []);
-    console.log('PASS actual local Supabase onboarding, captured signup confirmation, workout sync across browsers, password reset, old-password rejection, new-password login, and separate-account isolation');
+    console.log('PASS real local Supabase signup, password recovery, separate accounts, and concurrent offline workout backups');
   } finally {
     await browser.close();
     server.close();

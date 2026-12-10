@@ -64,6 +64,7 @@ function cleanWorkout(workout) {
     return [clean];
   });
   const clean = { ...workout, sets };
+  if (typeof workout.key !== 'string' || !workout.key || workout.key.length > 220) delete clean.key;
   if (typeof workout.notes === 'string') clean.notes = workout.notes.slice(0, 1000);
   else delete clean.notes;
   if (Array.isArray(workout.exerciseIds)) clean.exerciseIds = cleanExerciseIds(workout.exerciseIds);
@@ -175,7 +176,7 @@ function isSyncKey(key) {
 }
 
 export function workoutKey(workout) {
-  return `${workout.d}_${workout.start || workout.n}`;
+  return workout.key || `${workout.d}_${workout.start || workout.n}`;
 }
 
 export function compareWorkouts(a, b) {

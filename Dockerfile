@@ -5,7 +5,10 @@ FROM nginx:alpine
 RUN rm -rf /usr/share/nginx/html/*
 
 # Copy app files
-COPY . /usr/share/nginx/html/
+COPY index.html privacy.html standalone.html manifest.webmanifest sw.js /usr/share/nginx/html/
+COPY css/ /usr/share/nginx/html/css/
+COPY js/ /usr/share/nginx/html/js/
+COPY icons/ /usr/share/nginx/html/icons/
 
 # Copy custom nginx configuration
 COPY nginx.conf /etc/nginx/conf.d/default.conf

@@ -1,0 +1,14 @@
+**
+!Dockerfile
+!nginx.conf
+!index.html
+!privacy.html
+!standalone.html
+!manifest.webmanifest
+!sw.js
+!css
+!css/**
+!js
+!js/**/*.js
+!icons
+!icons/**

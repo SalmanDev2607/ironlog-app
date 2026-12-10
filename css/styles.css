@@ -1173,6 +1173,8 @@ body { max-width: 760px; }
 .workout-detail-note { white-space: pre-wrap; overflow-wrap: anywhere; }
 .workout-detail-exercise { border-top: 1px solid var(--bd); padding-top: 8px; }
 .workout-detail-exercise ul { padding-inline-start: 20px; }
+.workout-edit-set { border: 1px solid var(--bd); border-radius: var(--radius-sm); margin: 12px 0; padding: 4px 8px 8px; min-width: 0; }
+.workout-edit-set legend { color: var(--tx); padding-inline: 4px; overflow-wrap: anywhere; }
 .exercise-records { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: 8px; margin: 14px 0; }
 .exercise-records > div { background: var(--bg); border: 1px solid var(--bd); border-radius: var(--radius-sm); padding: 8px 10px; }
 .exercise-trend { margin: 14px 0; }

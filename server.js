@@ -1,87 +1,101 @@
-// IronLog Zero-Dependency Local HTTP Server (Node.js)
+// IronLog zero-dependency development server.
+const http = require('node:http');
+const fs = require('node:fs');
+const path = require('node:path');
 
-const http = require('http');
-const fs = require('fs');
-const path = require('path');
-
-const PORT = parseInt(process.env.PORT, 10) || 3000;
 const PUBLIC_DIR = __dirname;
-
+const PUBLIC_FILES = new Set([
+  '/index.html', '/privacy.html', '/standalone.html', '/manifest.webmanifest',
+  '/sw.js', '/README.md', '/IRONLOG-REPAIR.md'
+]);
+const PUBLIC_ASSET = /^\/(?:css\/[\w-]+\.css|js\/[\w-]+\.js|icons\/[\w-]+\.(?:svg|png|ico))$/i;
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
   '.js': 'application/javascript; charset=utf-8',
-  '.json': 'application/json; charset=utf-8',
+  '.md': 'text/plain; charset=utf-8',
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
-  '.ico': 'image/x-icon',
-  '.woff2': 'font/woff2',
-  '.woff': 'font/woff'
+  '.ico': 'image/x-icon'
 };
 
-const server = http.createServer((req, res) => {
-  // Normalize URL and remove query strings
-  let reqPath = decodeURI(req.url.split('?')[0]);
-  if (reqPath === '/' || reqPath === '') {
-    reqPath = '/index.html';
-  }
+function resolvePublicAsset(urlPath, basePath = '/') {
+  if (!urlPath.startsWith(basePath)) return null;
+  let asset = '/' + urlPath.slice(basePath.length);
+  if (asset === '/') asset = '/index.html';
+  if (asset === '/privacy') asset = '/privacy.html';
+  return PUBLIC_FILES.has(asset) || PUBLIC_ASSET.test(asset) ? asset : null;
+}
 
-  // Prevent directory traversal
-  const safePath = path.normalize(reqPath).replace(/^(\.\.[\/\\])+/, '');
-  const filePath = path.join(PUBLIC_DIR, safePath);
-
-  fs.stat(filePath, (err, stats) => {
-    if (err || !stats.isFile()) {
-      // Fallback for SPA routing
-      const indexPath = path.join(PUBLIC_DIR, 'index.html');
-      fs.readFile(indexPath, (readErr, content) => {
-        if (readErr) {
-          res.writeHead(404, { 'Content-Type': 'text/plain' });
-          res.end('404 Not Found');
-          return;
-        }
-        res.writeHead(200, { 'Content-Type': 'text/html; charset=utf-8' });
-        res.end(content);
-      });
+function createAppServer({ basePath = '/' } = {}) {
+  return http.createServer(async (req, res) => {
+    if (req.method !== 'GET' && req.method !== 'HEAD') {
+      res.writeHead(405, { Allow: 'GET, HEAD' }).end();
       return;
     }
 
-    const ext = path.extname(filePath).toLowerCase();
-    const contentType = MIME_TYPES[ext] || 'application/octet-stream';
-
-    // Caching headers
-    const headers = { 'Content-Type': contentType };
-    if (ext === '.html' || ext === '.webmanifest' || ext === '.js' || ext === '.css') {
-      headers['Cache-Control'] = 'no-cache, no-store, must-revalidate';
-    } else {
-      headers['Cache-Control'] = 'public, max-age=86400';
+    let urlPath;
+    try {
+      urlPath = decodeURIComponent(req.url.split('?')[0]);
+    } catch {
+      res.writeHead(400).end();
+      return;
     }
 
-    res.writeHead(200, headers);
-    fs.createReadStream(filePath).pipe(res);
-  });
-});
+    const asset = resolvePublicAsset(urlPath, basePath);
+    if (!asset) {
+      res.writeHead(404).end();
+      return;
+    }
 
-function startServer(port) {
-  server.listen(port, '0.0.0.0', () => {
-    console.log(`\n========================================`);
-    console.log(`  🏋️  IronLog – Gym & Hypertrophy Tracker`);
-    console.log(`========================================`);
-    console.log(`  Local:   http://localhost:${port}`);
-    console.log(`  Network: http://0.0.0.0:${port}`);
-    console.log(`\n  Press Ctrl+C to stop.`);
-    console.log(`========================================\n`);
-  });
-
-  server.on('error', (err) => {
-    if (err.code === 'EADDRINUSE') {
-      console.log(`Port ${port} is in use, trying port ${port + 1}...`);
-      startServer(port + 1);
-    } else {
-      console.error('Server error:', err);
+    try {
+      const expected = path.join(PUBLIC_DIR, asset);
+      const filename = await fs.promises.realpath(expected);
+      const stat = await fs.promises.stat(filename);
+      if (filename !== expected || !stat.isFile()) {
+        res.writeHead(404).end();
+        return;
+      }
+      const ext = path.extname(asset).toLowerCase();
+      const refresh = ['.html', '.js', '.css', '.webmanifest'].includes(ext);
+      res.writeHead(200, {
+        'Content-Type': MIME_TYPES[ext],
+        'Content-Length': stat.size,
+        'Cache-Control': refresh ? 'no-cache' : 'public, max-age=86400',
+        'X-Content-Type-Options': 'nosniff'
+      });
+      if (req.method === 'HEAD') {
+        res.end();
+        return;
+      }
+      const stream = fs.createReadStream(filename);
+      stream.on('error', () => res.destroy());
+      stream.pipe(res);
+    } catch {
+      if (!res.headersSent) res.writeHead(404).end();
+      else res.destroy();
     }
   });
 }
 
-startServer(PORT);
+function startServer(port, host = '0.0.0.0') {
+  const server = createAppServer();
+  server.once('error', error => {
+    if (error.code === 'EADDRINUSE' && port < 65535) {
+      console.log(`Port ${port} is in use. Trying ${port + 1}.`);
+      startServer(port + 1, host);
+    } else {
+      console.error('Server error:', error.message);
+      process.exitCode = 1;
+    }
+  });
+  server.listen(port, host, () => console.log(`IronLog is running at http://localhost:${port}/`));
+}
+
+if (require.main === module) {
+  const port = Number(process.env.PORT);
+  startServer(Number.isInteger(port) && port > 0 && port <= 65535 ? port : 3000, process.env.IRONLOG_HOST || '0.0.0.0');
+}
+
+module.exports = { createAppServer, resolvePublicAsset };

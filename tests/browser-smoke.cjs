@@ -1,7 +1,6 @@
 const assert = require('node:assert/strict');
-const { createServer } = require('node:http');
-const { readFileSync } = require('node:fs');
-const { join, extname, resolve, relative } = require('node:path');
+const { createAppServer } = require('../server.js');
+const { join, resolve } = require('node:path');
 const { chromium, firefox, webkit } = require(process.env.IRONLOG_PLAYWRIGHT_MODULE || 'playwright');
 const engine = process.env.IRONLOG_BROWSER_ENGINE || 'chromium';
 const browserType = { chromium, firefox, webkit }[engine];
@@ -9,19 +8,7 @@ assert.ok(browserType, 'Set IRONLOG_BROWSER_ENGINE to chromium, firefox, or webk
 const mobileContextOptions = { viewport: { width: 360, height: 800 }, isMobile: engine !== 'firefox', hasTouch: true };
 
 const root = resolve(__dirname, '..');
-const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
-const srv = createServer((req, res) => {
-  const url = new URL(req.url, 'http://localhost');
-  const path = resolve(root, url.pathname.replace(/^\/ironlog-app\//, '') || 'index.html');
-  if (relative(root, path).startsWith('..')) { res.writeHead(404).end(); return; }
-  try {
-    const body = readFileSync(path);
-    res.setHeader('Content-Type', types[extname(path)] || 'application/octet-stream');
-    res.end(body);
-  } catch {
-    res.writeHead(404).end();
-  }
-});
+const srv = createAppServer({ basePath: '/ironlog-app/' });
 
 const fakeClient = `
 window.supabase = {
@@ -75,7 +62,8 @@ window.supabase = {
 
 (async () => {
   await new Promise(resolve => srv.listen(0, '127.0.0.1', resolve));
-  const app = 'http://127.0.0.1:' + srv.address().port + '/ironlog-app/';
+  const port = srv.address().port;
+  const app = 'http://127.0.0.1:' + port + '/ironlog-app/';
   const browser = await browserType.launch({ executablePath: engine === 'chromium' ? process.env.IRONLOG_CHROME_PATH : undefined });
   try {
     const ctx = await browser.newContext(mobileContextOptions);
@@ -84,6 +72,11 @@ window.supabase = {
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', err => errors.push(err.message));
+    const asset = await ctx.request.head(app + 'js/app.js');
+    assert.equal(asset.status(), 200);
+    assert.match(asset.headers()['content-type'], /javascript/);
+    const undisclosed = await ctx.request.get(app + '.git/config');
+    assert.equal(undisclosed.status(), 404);
     await page.goto(app + '?tab=today');
     await page.getByRole('button', { name: 'Continue on this device' }).click();
     await page.getByRole('button', { name: 'Go to Today' }).click();
@@ -126,11 +119,13 @@ window.supabase = {
     assert.match((await csv).suggestedFilename(), /^ironlog-workouts-/);
     await page.evaluate(async () => { await navigator.serviceWorker.ready; });
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
-    await ctx.setOffline(true);
+    if (engine === 'chromium') await ctx.setOffline(true);
+    else await new Promise(resolve => srv.close(resolve));
     await page.goto(app + 'index.html?tab=progress');
     await page.getByRole('heading', { name: 'Workout History' }).waitFor();
     assert.deepEqual(errors, []);
     await ctx.close();
+    if (!srv.listening) await new Promise(resolve => srv.listen(port, '127.0.0.1', resolve));
     console.log('PASS mobile workout, reload, bodyweight set, rest pause, exercise search, safe display, exports, and installed PWA offline startup');
 
     const workoutContext = await browser.newContext(mobileContextOptions);
@@ -181,22 +176,28 @@ window.supabase = {
     await training.locator('.history-item').filter({ hasText: 'Gym strength' }).click();
     await workoutDialog.getByText('Controlled tempo').waitFor();
     await workoutDialog.getByText('Warm-up', { exact: true }).waitFor();
+    await workoutDialog.getByRole('button', { name: 'Edit workout' }).click();
+    await workoutDialog.getByLabel('Workout name').fill('Gym strength corrected');
+    const benchFields = workoutDialog.getByRole('group').filter({ hasText: /Bench Press · Set 2/i });
+    await benchFields.getByLabel('Weight (kg)').fill('72.5');
+    await workoutDialog.getByRole('button', { name: 'Save changes' }).click();
+    await workoutDialog.getByRole('heading', { name: 'Gym strength corrected' }).waitFor();
     await workoutDialog.getByRole('button', { name: 'Close' }).click();
     await training.getByLabel('View records and past sets').selectOption('bp');
     await workoutDialog.getByText('Heaviest working set').waitFor();
-    await workoutDialog.locator('.exercise-records').getByText('70 kg × 8', { exact: true }).waitFor();
+    await workoutDialog.locator('.exercise-records').getByText('72.5 kg × 8', { exact: true }).waitFor();
     assert.equal(await workoutDialog.getByText('100 kg × 2', { exact: true }).count(), 0);
     await workoutDialog.getByRole('button', { name: 'Close' }).click();
     await training.getByRole('button', { name: 'Today', exact: true }).click();
     await training.getByRole('button', { name: 'Start workout' }).click();
-    assert.equal(await training.locator('#w_bp').inputValue(), '70');
+    assert.equal(await training.locator('#w_bp').inputValue(), '72.5');
     assert.equal(await training.locator('#r_bp').inputValue(), '8');
     assert.deepEqual(trainingErrors, []);
     await workoutContext.close();
     console.log('PASS ordered routines, workout notes, plate calculator, warm-ups, editable sets, exercise records, calendar filtering, and working-set suggestions');
 
     const desktop = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-    await desktop.route('https://cdn.jsdelivr.net/**', route => route.fulfill({ contentType: 'application/javascript', body: fakeClient }));
+    await desktop.addInitScript({ content: fakeClient });
     await desktop.route('https://fonts.googleapis.com/**', route => route.abort());
     const auth = await desktop.newPage();
     const authErrors = [];

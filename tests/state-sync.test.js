@@ -198,3 +198,19 @@ test('saving an in-progress workout does not start cloud sync until that workout
     setOnSaveListener(null);
   }
 });
+
+test('editing the date of a synced workout preserves its identity instead of adding a duplicate', async () => {
+  const { getState, normalizeState, saveState, workoutKey } = await stateModule;
+  const { mergeStates } = await syncModule;
+  const workout = { d: '2026-12-02', n: 'Legacy', start: 1234, sets: [{ ex: 'bp', w: 50, r: 6 }] };
+  getState().s.push(workout);
+  assert.equal(saveState(), true);
+  const old = normalizeState(JSON.parse(disk.get('il')));
+  getState().s = [{ ...workout, key: workoutKey(workout), d: '2026-12-03', n: 'Corrected' }];
+  assert.equal(saveState(), true);
+  const newer = normalizeState(JSON.parse(disk.get('il')));
+  const merged = mergeStates(old, newer);
+  assert.equal(merged.s.length, 1);
+  assert.equal(merged.s[0].d, '2026-12-03');
+  assert.equal(merged.s[0].n, 'Corrected');
+});
