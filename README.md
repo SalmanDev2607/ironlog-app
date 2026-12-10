@@ -107,7 +107,9 @@ npm test
 
 The suite checks syntax, auth redirects, sync and backup behavior, training calculations, assistant responses, and standalone generation.
 
-The optional `node tests/browser-smoke.cjs` suite runs with Playwright installed separately. Set `IRONLOG_PLAYWRIGHT_MODULE` to the installed Playwright module path if needed and `IRONLOG_CHROME_PATH` to use an existing Chrome installation. The suite starts its own loopback server and uses simulated Supabase accounts.
+The optional `node tests/browser-smoke.cjs` suite runs with Playwright installed separately. Set `IRONLOG_PLAYWRIGHT_MODULE` to the installed Playwright module path if needed and `IRONLOG_CHROME_PATH` to use an existing Chrome installation. You can select `firefox` or `webkit` with `IRONLOG_BROWSER_ENGINE` after installing that Playwright browser. The suite starts its own loopback server and uses simulated Supabase accounts.
+
+The optional `node tests/supabase-smoke.cjs` suite uses an isolated Supabase CLI project and Mailpit to exercise real email confirmation, password recovery, and cross-browser cloud backup. Set the local auth site URL and allowed redirect to `http://127.0.0.1:56310/ironlog-app/`, enable email confirmations, and apply [the backup schema](supabase/user-data-setup.sql) to the temporary project. Save the output of `supabase status -o json` to a private file, pass its path through `IRONLOG_SUPABASE_STATUS_PATH`, and keep that file outside Git. The test checks that the API and Mailpit URLs are loopback addresses before creating any users.
 
 For a new Supabase project, apply [the backup schema](supabase/user-data-setup.sql) in the SQL editor. For the existing project, review and apply it to use server-issued backup revisions and explicit authenticated backup policies. See the [maintenance report](IRONLOG-REPAIR.md) for production status.
 

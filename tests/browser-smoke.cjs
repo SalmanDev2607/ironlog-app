@@ -2,7 +2,11 @@ const assert = require('node:assert/strict');
 const { createServer } = require('node:http');
 const { readFileSync } = require('node:fs');
 const { join, extname, resolve, relative } = require('node:path');
-const { chromium } = require(process.env.IRONLOG_PLAYWRIGHT_MODULE || 'playwright');
+const { chromium, firefox, webkit } = require(process.env.IRONLOG_PLAYWRIGHT_MODULE || 'playwright');
+const engine = process.env.IRONLOG_BROWSER_ENGINE || 'chromium';
+const browserType = { chromium, firefox, webkit }[engine];
+assert.ok(browserType, 'Set IRONLOG_BROWSER_ENGINE to chromium, firefox, or webkit.');
+const mobileContextOptions = { viewport: { width: 360, height: 800 }, isMobile: engine !== 'firefox', hasTouch: true };
 
 const root = resolve(__dirname, '..');
 const types = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.svg': 'image/svg+xml', '.webmanifest': 'application/manifest+json' };
@@ -72,9 +76,9 @@ window.supabase = {
 (async () => {
   await new Promise(resolve => srv.listen(0, '127.0.0.1', resolve));
   const app = 'http://127.0.0.1:' + srv.address().port + '/ironlog-app/';
-  const browser = await chromium.launch({ executablePath: process.env.IRONLOG_CHROME_PATH });
+  const browser = await browserType.launch({ executablePath: engine === 'chromium' ? process.env.IRONLOG_CHROME_PATH : undefined });
   try {
-    const ctx = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true });
+    const ctx = await browser.newContext(mobileContextOptions);
     await ctx.route('https://cdn.jsdelivr.net/**', route => route.abort());
     await ctx.route('https://fonts.googleapis.com/**', route => route.abort());
     const page = await ctx.newPage();
@@ -96,6 +100,7 @@ window.supabase = {
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
 
     await page.reload();
+    await page.getByRole('button', { name: 'Resume rest timer' }).waitFor();
     await page.getByRole('button', { name: 'Finish Workout' }).click();
     await page.getByRole('button', { name: 'Progress', exact: true }).click();
     await page.getByText(/Pull B.*|1 sets/).first().waitFor();
@@ -128,7 +133,7 @@ window.supabase = {
     await ctx.close();
     console.log('PASS mobile workout, reload, bodyweight set, rest pause, exercise search, safe display, exports, and installed PWA offline startup');
 
-    const workoutContext = await browser.newContext({ viewport: { width: 360, height: 800 }, isMobile: true, hasTouch: true });
+    const workoutContext = await browser.newContext(mobileContextOptions);
     await workoutContext.route('https://cdn.jsdelivr.net/**', route => route.abort());
     await workoutContext.route('https://fonts.googleapis.com/**', route => route.abort());
     const training = await workoutContext.newPage();

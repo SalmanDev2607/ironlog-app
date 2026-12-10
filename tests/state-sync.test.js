@@ -166,3 +166,35 @@ test('plate calculator keeps the load symmetric and uses the fewest plates for t
   assert.deepEqual(calculateBarbellLoad(20, 20, 'kg'), { total: 20, plates: [] });
   assert.equal(calculateBarbellLoad(10, 20, 'kg'), null);
 });
+
+test('paused and running rest timers can be reconstructed without starting a new countdown', async () => {
+  const { resumeSavedRestTimer, getRestTimeRemaining, getRestTimerSnapshot, stopRestTimer } = await import('../js/timer.js');
+  try {
+    assert.equal(resumeSavedRestTimer({ pausedSeconds: 37 }), true);
+    assert.equal(getRestTimeRemaining(), 37);
+    assert.deepEqual(getRestTimerSnapshot(), { pausedSeconds: 37 });
+    assert.equal(resumeSavedRestTimer({ deadline: Date.now() - 10 }), false);
+    const deadline = Date.now() + 45000;
+    assert.equal(resumeSavedRestTimer({ deadline }), true);
+    assert.deepEqual(getRestTimerSnapshot(), { deadline });
+  } finally {
+    stopRestTimer();
+  }
+});
+
+test('saving an in-progress workout does not start cloud sync until that workout is completed', async () => {
+  const { getState, saveState, setOnSaveListener } = await stateModule;
+  let syncs = 0;
+  setOnSaveListener(() => syncs++);
+  try {
+    getState().a = { start: 123, sets: [{ ex: 'bp', w: 40, r: 8 }] };
+    assert.equal(saveState({ deviceOnly: true }), true);
+    assert.equal(syncs, 0);
+    getState().s.push({ d: '2026-12-10', n: 'Push', start: 123, sets: getState().a.sets });
+    getState().a = null;
+    assert.equal(saveState(), true);
+    assert.equal(syncs, 1);
+  } finally {
+    setOnSaveListener(null);
+  }
+});

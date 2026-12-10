@@ -89,25 +89,46 @@ function tickRestTimer() {
 }
 
 export function startRestTimer(seconds, onTick, onComplete) {
-  stopRestTimer();
   const duration = Number.isFinite(seconds) && seconds > 0 ? seconds : 90;
-  restDeadline = Date.now() + duration * 1000;
+  return resumeSavedRestTimer({ deadline: Date.now() + duration * 1000 }, onTick, onComplete, true);
+}
+
+export function resumeSavedRestTimer(snapshot, onTick, onComplete, unlockAudio = false) {
+  stopRestTimer();
+  if (!snapshot) return false;
+  if (Number.isFinite(snapshot.pausedSeconds) && snapshot.pausedSeconds > 0) {
+    pausedSeconds = snapshot.pausedSeconds;
+    isRestPaused = true;
+  } else if (Number.isFinite(snapshot.deadline) && snapshot.deadline > Date.now()) {
+    restDeadline = snapshot.deadline;
+  } else {
+    return false;
+  }
   onRestTickCallback = onTick;
   onRestCompleteCallback = onComplete;
   // Unlock audio during the tap that starts the timer.
-  if (getState().soundEnabled) {
+  if (unlockAudio && getState().soundEnabled) {
     try { getAudioContext(); } catch (err) { console.warn('Timer audio unavailable:', err); }
   }
   restTimerInterval = setInterval(() => {
     if (!isRestPaused) tickRestTimer();
   }, 250);
   tickRestTimer();
+  return true;
+}
+
+export function getRestTimerSnapshot() {
+  if (!isRestTimerRunning()) return null;
+  return isRestPaused ? { pausedSeconds } : { deadline: restDeadline };
 }
 
 export function togglePauseRestTimer() {
   if (!isRestTimerRunning()) return false;
   if (isRestPaused) restDeadline = Date.now() + pausedSeconds * 1000;
-  else pausedSeconds = getRestTimeRemaining();
+  else {
+    pausedSeconds = getRestTimeRemaining();
+    if (pausedSeconds === 0) { tickRestTimer(); return false; }
+  }
   isRestPaused = !isRestPaused;
   return isRestPaused;
 }

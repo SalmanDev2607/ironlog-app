@@ -2,10 +2,16 @@ const assert = require('node:assert/strict');
 const { beforeEach, test } = require('node:test');
 
 const storage = new Map();
+const session = new Map();
 global.localStorage = {
   getItem: key => storage.get(key) ?? null,
   setItem: (key, value) => storage.set(key, String(value)),
   removeItem: key => storage.delete(key)
+};
+global.sessionStorage = {
+  getItem: key => session.get(key) ?? null,
+  setItem: (key, value) => session.set(key, String(value)),
+  removeItem: key => session.delete(key)
 };
 
 const base = 'https://salmandev2607.github.io/ironlog-app/';
@@ -21,6 +27,8 @@ global.window = {
       return { auth: {
         setSession: async tokens => { calls.push(tokens); return result; },
         exchangeCodeForSession: async code => { calls.push(code); return result; },
+        getSession: async () => result,
+        updateUser: async () => result,
         signUp: async data => { calls.push(data.options.emailRedirectTo); return result; },
         resetPasswordForEmail: async (_, options) => { calls.push(options.redirectTo); return result; }
       } };
@@ -32,6 +40,7 @@ const auth = import('../js/supabase.js');
 
 beforeEach(() => {
   storage.clear();
+  session.clear();
   calls.length = 0;
   window.location = new URL(base);
   result = { data: { session: { user: { id: 'test' } } }, error: null };
@@ -91,4 +100,23 @@ test('signup and password reset use the same canonical Pages URL', async () => {
   await signUpWithEmail('user@example.test', 'test-password');
   await resetPasswordForEmail('user@example.test');
   assert.deepEqual(calls, [base, base]);
+});
+
+test('a verified reset can be reopened after navigation and is cleared after updating the password', async () => {
+  const { handleRecoveryRedirect, hasPendingRecovery, updatePassword } = await auth;
+  assert.equal(await hasPendingRecovery(), false);
+  window.location = new URL('#access_token=access&refresh_token=refresh&type=recovery', base);
+  await handleRecoveryRedirect();
+  assert.equal(window.location.href, base);
+  assert.equal(await hasPendingRecovery(), true);
+  await updatePassword('new-test-password');
+  assert.equal(await hasPendingRecovery(), false);
+});
+
+test('an expired recovery or a different signed-in user cannot resume the reset prompt', async () => {
+  const { hasPendingRecovery } = await auth;
+  session.set('il.recovery-session', JSON.stringify({ userId: 'test', expiresAt: Date.now() - 1 }));
+  assert.equal(await hasPendingRecovery(), false);
+  session.set('il.recovery-session', JSON.stringify({ userId: 'other', expiresAt: Date.now() + 10000 }));
+  assert.equal(await hasPendingRecovery(), false);
 });

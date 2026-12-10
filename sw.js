@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ironlog-v2.6.0';
+const CACHE_NAME = 'ironlog-v2.6.1';
 const APP_URL = new URL('./', self.registration.scope);
 const SHELL_URL = new URL('index.html', APP_URL).href;
 const CORE_ASSETS = [

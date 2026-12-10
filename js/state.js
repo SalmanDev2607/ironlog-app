@@ -68,6 +68,10 @@ function cleanWorkout(workout) {
   else delete clean.notes;
   if (Array.isArray(workout.exerciseIds)) clean.exerciseIds = cleanExerciseIds(workout.exerciseIds);
   else delete clean.exerciseIds;
+  const rest = workout.rest;
+  if (Number.isInteger(rest?.pausedSeconds) && rest.pausedSeconds > 0) clean.rest = { pausedSeconds: rest.pausedSeconds };
+  else if (Number.isFinite(rest?.deadline) && rest.deadline > 0) clean.rest = { deadline: rest.deadline };
+  else delete clean.rest;
   return clean;
 }
 

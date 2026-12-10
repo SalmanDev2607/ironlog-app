@@ -28,13 +28,13 @@
   --cd-hover: #f9faf8;
   --tx: #161a1f;
   --mu: #616e78;
-  --ac: #e4531a;
-  --ac-hover: #c94411;
+  --ac: #b94318;
+  --ac-hover: #a23812;
   --ax: #ffffff;
   --bd: #dce1dc;
   --rd: #c62828;
   --rd-bg: rgba(198, 40, 40, 0.1);
-  --yl: #b7791f;
+  --yl: #8b5915;
   --yl-bg: rgba(183, 121, 31, 0.1);
   --gn: #2e7d32;
   --gn-bg: rgba(46, 125, 50, 0.1);
@@ -1137,6 +1137,8 @@ body { max-width: 760px; }
 .set-form > button { min-height: 42px; }
 .set-form input { min-width: 0; }
 .set-complete { color: var(--gn); font-size: 13px; margin-top: 8px; }
+.settings-checkbox { display: flex; align-items: center; gap: 8px; }
+.settings-checkbox input { width: auto; accent-color: var(--ac); }
 .routine-plan > label, .workout-notes > label { margin-top: 0; }
 .routine-plan-actions, .history-filter { display: flex; align-items: end; gap: 8px; }
 .routine-plan-actions > select { min-width: 0; flex: 1; }

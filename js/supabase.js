@@ -12,6 +12,7 @@ export const DEFAULT_SUPABASE_CONFIG = {
 let supabaseClient = null;
 let pendingClient = null;
 const RESET_REQUEST_KEY = 'il_awaiting_password_reset';
+const RECOVERY_SESSION_KEY = 'il.recovery-session';
 
 export function getSupabaseConfig() {
   try {
@@ -194,12 +195,32 @@ export async function signOutUser() {
   if (client && navigator.onLine !== false) {
     ({ error } = await client.auth.signOut({ scope: 'local' }));
     if (error && error.name !== 'AuthRetryableFetchError') throw error;
-    if (!error) return;
+    if (!error) {
+      sessionStorage.removeItem(RECOVERY_SESSION_KEY);
+      return;
+    }
   }
   // Revoke the browser's copy even when the server cannot end the session.
   await client?.auth.stopAutoRefresh();
   localStorage.removeItem(authStorageKey());
+  sessionStorage.removeItem(RECOVERY_SESSION_KEY);
   supabaseClient = null;
+}
+
+export async function hasPendingRecovery() {
+  try {
+    const pending = JSON.parse(sessionStorage.getItem(RECOVERY_SESSION_KEY));
+    if (!pending) return false;
+    if (pending.expiresAt > Date.now()) {
+      const client = await ensureClient();
+      const { data } = await client.auth.getSession();
+      if (data?.session?.user?.id === pending.userId) return true;
+    }
+    sessionStorage.removeItem(RECOVERY_SESSION_KEY);
+  } catch (err) {
+    console.warn('Could not resume password recovery:', err.message);
+  }
+  return false;
 }
 
 export async function handleRecoveryRedirect(customLocation) {
@@ -230,6 +251,10 @@ export async function handleRecoveryRedirect(customLocation) {
       : code ? await client.auth.exchangeCodeForSession(code) : null;
     if (result?.error) throw result.error;
     if (!result?.data?.session) throw new Error('This account link is incomplete or expired. Request a new link.');
+    if (isRecovery && typeof sessionStorage !== 'undefined') {
+      const userId = result.data.session.user?.id;
+      sessionStorage.setItem(RECOVERY_SESSION_KEY, JSON.stringify({ userId, expiresAt: Date.now() + 15 * 60 * 1000 }));
+    }
     return { isRecovery, error: null };
   } catch (err) {
     return { isRecovery: false, error: authErrorMessage(err) };
@@ -258,4 +283,5 @@ export async function updatePassword(newPassword) {
   }
   const { error } = await client.auth.updateUser({ password: newPassword });
   if (error) throw error;
+  sessionStorage.removeItem(RECOVERY_SESSION_KEY);
 }

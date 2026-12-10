@@ -47,13 +47,13 @@
   --cd-hover: #f9faf8;
   --tx: #161a1f;
   --mu: #616e78;
-  --ac: #e4531a;
-  --ac-hover: #c94411;
+  --ac: #b94318;
+  --ac-hover: #a23812;
   --ax: #ffffff;
   --bd: #dce1dc;
   --rd: #c62828;
   --rd-bg: rgba(198, 40, 40, 0.1);
-  --yl: #b7791f;
+  --yl: #8b5915;
   --yl-bg: rgba(183, 121, 31, 0.1);
   --gn: #2e7d32;
   --gn-bg: rgba(46, 125, 50, 0.1);
@@ -1156,6 +1156,8 @@ body { max-width: 760px; }
 .set-form > button { min-height: 42px; }
 .set-form input { min-width: 0; }
 .set-complete { color: var(--gn); font-size: 13px; margin-top: 8px; }
+.settings-checkbox { display: flex; align-items: center; gap: 8px; }
+.settings-checkbox input { width: auto; accent-color: var(--ac); }
 .routine-plan > label, .workout-notes > label { margin-top: 0; }
 .routine-plan-actions, .history-filter { display: flex; align-items: end; gap: 8px; }
 .routine-plan-actions > select { min-width: 0; flex: 1; }
@@ -2693,6 +2695,10 @@ function cleanWorkout(workout) {
   else delete clean.notes;
   if (Array.isArray(workout.exerciseIds)) clean.exerciseIds = cleanExerciseIds(workout.exerciseIds);
   else delete clean.exerciseIds;
+  const rest = workout.rest;
+  if (Number.isInteger(rest?.pausedSeconds) && rest.pausedSeconds > 0) clean.rest = { pausedSeconds: rest.pausedSeconds };
+  else if (Number.isFinite(rest?.deadline) && rest.deadline > 0) clean.rest = { deadline: rest.deadline };
+  else delete clean.rest;
   return clean;
 }
 
@@ -3227,25 +3233,46 @@ function tickRestTimer() {
 }
 
 function startRestTimer(seconds, onTick, onComplete) {
-  stopRestTimer();
   const duration = Number.isFinite(seconds) && seconds > 0 ? seconds : 90;
-  restDeadline = Date.now() + duration * 1000;
+  return resumeSavedRestTimer({ deadline: Date.now() + duration * 1000 }, onTick, onComplete, true);
+}
+
+function resumeSavedRestTimer(snapshot, onTick, onComplete, unlockAudio = false) {
+  stopRestTimer();
+  if (!snapshot) return false;
+  if (Number.isFinite(snapshot.pausedSeconds) && snapshot.pausedSeconds > 0) {
+    pausedSeconds = snapshot.pausedSeconds;
+    isRestPaused = true;
+  } else if (Number.isFinite(snapshot.deadline) && snapshot.deadline > Date.now()) {
+    restDeadline = snapshot.deadline;
+  } else {
+    return false;
+  }
   onRestTickCallback = onTick;
   onRestCompleteCallback = onComplete;
   // Unlock audio during the tap that starts the timer.
-  if (getState().soundEnabled) {
+  if (unlockAudio && getState().soundEnabled) {
     try { getAudioContext(); } catch (err) { console.warn('Timer audio unavailable:', err); }
   }
   restTimerInterval = setInterval(() => {
     if (!isRestPaused) tickRestTimer();
   }, 250);
   tickRestTimer();
+  return true;
+}
+
+function getRestTimerSnapshot() {
+  if (!isRestTimerRunning()) return null;
+  return isRestPaused ? { pausedSeconds } : { deadline: restDeadline };
 }
 
 function togglePauseRestTimer() {
   if (!isRestTimerRunning()) return false;
   if (isRestPaused) restDeadline = Date.now() + pausedSeconds * 1000;
-  else pausedSeconds = getRestTimeRemaining();
+  else {
+    pausedSeconds = getRestTimeRemaining();
+    if (pausedSeconds === 0) { tickRestTimer(); return false; }
+  }
   isRestPaused = !isRestPaused;
   return isRestPaused;
 }
@@ -3333,6 +3360,7 @@ const DEFAULT_SUPABASE_CONFIG = {
 let supabaseClient = null;
 let pendingClient = null;
 const RESET_REQUEST_KEY = 'il_awaiting_password_reset';
+const RECOVERY_SESSION_KEY = 'il.recovery-session';
 
 function getSupabaseConfig() {
   try {
@@ -3515,12 +3543,32 @@ async function signOutUser() {
   if (client && navigator.onLine !== false) {
     ({ error } = await client.auth.signOut({ scope: 'local' }));
     if (error && error.name !== 'AuthRetryableFetchError') throw error;
-    if (!error) return;
+    if (!error) {
+      sessionStorage.removeItem(RECOVERY_SESSION_KEY);
+      return;
+    }
   }
   // Revoke the browser's copy even when the server cannot end the session.
   await client?.auth.stopAutoRefresh();
   localStorage.removeItem(authStorageKey());
+  sessionStorage.removeItem(RECOVERY_SESSION_KEY);
   supabaseClient = null;
+}
+
+async function hasPendingRecovery() {
+  try {
+    const pending = JSON.parse(sessionStorage.getItem(RECOVERY_SESSION_KEY));
+    if (!pending) return false;
+    if (pending.expiresAt > Date.now()) {
+      const client = await ensureClient();
+      const { data } = await client.auth.getSession();
+      if (data?.session?.user?.id === pending.userId) return true;
+    }
+    sessionStorage.removeItem(RECOVERY_SESSION_KEY);
+  } catch (err) {
+    console.warn('Could not resume password recovery:', err.message);
+  }
+  return false;
 }
 
 async function handleRecoveryRedirect(customLocation) {
@@ -3551,6 +3599,10 @@ async function handleRecoveryRedirect(customLocation) {
       : code ? await client.auth.exchangeCodeForSession(code) : null;
     if (result?.error) throw result.error;
     if (!result?.data?.session) throw new Error('This account link is incomplete or expired. Request a new link.');
+    if (isRecovery && typeof sessionStorage !== 'undefined') {
+      const userId = result.data.session.user?.id;
+      sessionStorage.setItem(RECOVERY_SESSION_KEY, JSON.stringify({ userId, expiresAt: Date.now() + 15 * 60 * 1000 }));
+    }
     return { isRecovery, error: null };
   } catch (err) {
     return { isRecovery: false, error: authErrorMessage(err) };
@@ -3579,6 +3631,7 @@ async function updatePassword(newPassword) {
   }
   const { error } = await client.auth.updateUser({ password: newPassword });
   if (error) throw error;
+  sessionStorage.removeItem(RECOVERY_SESSION_KEY);
 }
 
 
@@ -5363,11 +5416,13 @@ let historyDay = '';
 let historyLimit = 8;
 let historyMonth = getTodayDate().slice(0, 7);
 let routineDraft = null;
+let pendingSignOut = null;
 
 // Initialize App
 async function initApp() {
   loadState();
   applyTheme();
+  restoreWorkoutRest();
 
   renderApp();
   $('static-landing')?.setAttribute('hidden', '');
@@ -5380,6 +5435,7 @@ async function initApp() {
       localOwner = nextOwner;
       stopRestTimer();
       refreshChatForAccount();
+      restoreWorkoutRest();
       applyTheme();
       renderApp();
     } else if (!document.activeElement?.matches('#app input, #app select, #app textarea')) {
@@ -5392,7 +5448,7 @@ async function initApp() {
     if (!isCurrentStorage(event.key) || !event.newValue ||
         document.activeElement?.matches('#app input, #app select, #app textarea, #mb input, #mb select, #mb textarea')) return;
     try { reloadCurrentState(); } catch { return; }
-    if (!getState().a) stopRestTimer();
+    restoreWorkoutRest();
     applyTheme();
     renderApp();
   });
@@ -5401,7 +5457,7 @@ async function initApp() {
   const recovery = await handleRecoveryRedirect();
   if (recovery.error) {
     showToast(recovery.error);
-  } else if (recovery.isRecovery) {
+  } else if (recovery.isRecovery || await hasPendingRecovery()) {
     IronLog.showPasswordResetForm();
     return;
   }
@@ -5417,6 +5473,33 @@ function saveLocalChanges(options) {
   if (saveState(options)) return true;
   showToast(getStorageError() || 'This device could not save your changes.');
   return false;
+}
+
+function updateRestDisplay(remaining) {
+  const display = $('restTimerDisplay');
+  if (display) display.textContent = formatTime(remaining);
+}
+
+function finishRestCountdown() {
+  saveRestCountdown();
+  document.querySelector('.rest-timer-bar')?.remove();
+}
+
+function saveRestCountdown() {
+  const active = getState().a;
+  if (!active) return;
+  const snapshot = getRestTimerSnapshot();
+  if (snapshot) active.rest = snapshot;
+  else if (active.rest) delete active.rest;
+  else return;
+  saveLocalChanges({ deviceOnly: true });
+}
+
+function restoreWorkoutRest() {
+  const saved = getState().a?.rest || null;
+  const live = getRestTimerSnapshot();
+  if (saved?.deadline === live?.deadline && saved?.pausedSeconds === live?.pausedSeconds) return;
+  if (!resumeSavedRestTimer(saved, updateRestDisplay, finishRestCountdown)) saveRestCountdown();
 }
 
 /**
@@ -6469,6 +6552,7 @@ function renderProgressView() {
 function renderTrainingCalendar(sessions) {
   const [year, month] = historyMonth.split('-').map(Number);
   const first = new Date(year, month - 1, 1);
+  const monthLabel = first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
   const today = getTodayDate();
   const dates = new Map();
   for (const workout of sessions) {
@@ -6482,13 +6566,13 @@ function renderTrainingCalendar(sessions) {
     const date = `${historyMonth}-${String(i + 1).padStart(2, '0')}`;
     const count = dates.get(date) || 0;
     return `<button type="button" class="${count ? 'trained' : 'g'} ${date === today ? 'today' : ''}"
-      data-history-date="${date}" aria-pressed="${date === historyDay}" aria-label="${date}, ${count} ${count === 1 ? 'workout' : 'workouts'}"
+      data-history-date="${date}" aria-pressed="${date === historyDay}" aria-label="${i + 1} ${monthLabel}, ${count} ${count === 1 ? 'workout' : 'workouts'}"
       ${date === today ? 'aria-current="date"' : ''} onclick="IronLog.filterHistory(this.dataset.historyDate, true)">${i + 1}</button>`;
   });
   return `<section class="training-calendar" aria-label="Training calendar">
     <div class="r sb">
       <button class="g sm" aria-label="Previous month" onclick="IronLog.changeHistoryMonth(-1)">‹</button>
-      <b aria-live="polite">${first.toLocaleDateString(undefined, { month: 'long', year: 'numeric' })}</b>
+      <b aria-live="polite">${monthLabel}</b>
       <button class="g sm" aria-label="Next month" onclick="IronLog.changeHistoryMonth(1)">›</button>
     </div>
     <div class="training-calendar-grid">
@@ -6608,8 +6692,8 @@ function renderSettingsView() {
     <div class="c">
       <h2>Preferences</h2>
 
-      <label>Display Theme</label>
-      <select onchange="IronLog.updateSetting('theme', this.value)">
+      <label for="settingsTheme">Display theme</label>
+      <select id="settingsTheme" onchange="IronLog.updateSetting('theme', this.value)">
         <option value="dark" ${state.theme === 'dark' ? 'selected' : ''}>Dark</option>
         <option value="light" ${state.theme === 'light' ? 'selected' : ''}>Light</option>
         <option value="system" ${state.theme === 'system' ? 'selected' : ''}>Match device</option>
@@ -6617,15 +6701,15 @@ function renderSettingsView() {
 
       <div class="gr">
         <div>
-          <label>Weight Unit</label>
-          <select onchange="IronLog.updateSetting('wu', this.value)">
+          <label for="settingsWeightUnit">Weight unit</label>
+          <select id="settingsWeightUnit" onchange="IronLog.updateSetting('wu', this.value)">
             <option value="kg" ${state.wu === 'kg' ? 'selected' : ''}>Kilograms (kg)</option>
             <option value="lbs" ${state.wu === 'lbs' ? 'selected' : ''}>Pounds (lbs)</option>
           </select>
         </div>
         <div>
-          <label>Length Unit</label>
-          <select onchange="IronLog.updateSetting('u', this.value)">
+          <label for="settingsLengthUnit">Length unit</label>
+          <select id="settingsLengthUnit" onchange="IronLog.updateSetting('u', this.value)">
             <option value="cm" ${state.u === 'cm' ? 'selected' : ''}>Centimeters (cm)</option>
             <option value="in" ${state.u === 'in' ? 'selected' : ''}>Inches (in)</option>
           </select>
@@ -6634,18 +6718,20 @@ function renderSettingsView() {
 
       <div class="gr">
         <div>
-          <label>Rest Timer (sec)</label>
-          <input type="number" min="5" max="900" step="1" value="${state.restTimerDuration}"
+          <label for="settingsRestSeconds">Rest timer (sec)</label>
+          <input id="settingsRestSeconds" type="number" min="5" max="900" step="1" value="${state.restTimerDuration}"
                  onchange="IronLog.updateSetting('restTimerDuration', +this.value)">
         </div>
         <div>
-          <label>Sound & Chimes</label>
-          <select onchange="IronLog.updateSetting('soundEnabled', this.value === 'true')">
+          <label for="settingsSounds">Timer sound</label>
+          <select id="settingsSounds" onchange="IronLog.updateSetting('soundEnabled', this.value === 'true')">
             <option value="true" ${state.soundEnabled ? 'selected' : ''}>Enabled</option>
             <option value="false" ${!state.soundEnabled ? 'selected' : ''}>Muted</option>
           </select>
         </div>
       </div>
+      ${'vibrate' in navigator ? `<label class="settings-checkbox"><input type="checkbox" ${state.hapticsEnabled ? 'checked' : ''}
+        onchange="IronLog.updateSetting('hapticsEnabled', this.checked)"> Vibrate on supported devices</label>` : ''}
     </div>
 
     ${supportsCloudAuth() ? `<div class="c">
@@ -7349,22 +7435,20 @@ window.IronLog = {
 
     const set = { ex: exId, w: wVal, r: rVal };
     if (type === 'warmup') set.type = 'warmup';
+    const previousRest = state.a.rest;
     state.a.sets.push(set);
-    if (!saveLocalChanges({ deviceOnly: true })) { state.a.sets.pop(); return; }
+    startRestTimer(state.restTimerDuration, updateRestDisplay, finishRestCountdown);
+    state.a.rest = getRestTimerSnapshot();
+    if (!saveLocalChanges({ deviceOnly: true })) {
+      state.a.sets.pop();
+      state.a.rest = previousRest;
+      restoreWorkoutRest();
+      updateRestDisplay(getRestTimeRemaining());
+      return;
+    }
     wInput.defaultValue = wInput.value;
     rInput.defaultValue = rInput.value;
     triggerHaptic([80]);
-
-    // Kick off rest timer
-    const restSecs = state.restTimerDuration || 90;
-    startRestTimer(
-      restSecs,
-      (remaining) => {
-        const displayEl = $('restTimerDisplay');
-        if (displayEl) displayEl.textContent = formatTime(remaining);
-      },
-      () => document.querySelector('.rest-timer-bar')?.remove()
-    );
 
     renderApp();
     showToast(`${type === 'warmup' ? 'Warm-up' : 'Set'} logged · ${setLabel(set, state.wu)} reps`);
@@ -7429,12 +7513,12 @@ window.IronLog = {
 
   adjustRest(delta) {
     adjustRestTimer(delta);
-    const displayEl = $('restTimerDisplay');
-    if (displayEl) displayEl.textContent = formatTime(getRestTimeRemaining());
+    saveRestCountdown();
   },
 
   toggleRestPause() {
     const isPaused = togglePauseRestTimer();
+    saveRestCountdown();
     const btn = $('restPauseBtn');
     if (btn) {
       btn.innerHTML = isPaused ? ICONS.play : ICONS.pause;
@@ -7444,6 +7528,7 @@ window.IronLog = {
 
   dismissRest() {
     stopRestTimer();
+    saveRestCountdown();
     renderApp();
   },
 
@@ -7664,6 +7749,7 @@ window.IronLog = {
     reader.onload = (e) => {
       const res = importStateJson(e.target.result);
       if (res.success) {
+        restoreWorkoutRest();
         showToast('Backup imported into your training log.');
         applyTheme();
         renderApp();
@@ -7687,8 +7773,12 @@ window.IronLog = {
 
   currentAuthTab: 'signin',
 
-  openAuthModal(initialTab = 'signin') {
+  async openAuthModal(initialTab = 'signin') {
     if (!supportsCloudAuth()) return;
+    if (await hasPendingRecovery()) {
+      IronLog.showPasswordResetForm();
+      return;
+    }
     if ($('landingAuth')) {
       IronLog.switchAuthTab(initialTab);
       closeModal();
@@ -7763,6 +7853,7 @@ window.IronLog = {
     errorBox.hidden = true;
     button.textContent = signingUp ? 'Creating account…' : 'Signing in…';
     try {
+      await pendingSignOut;
       await connectSync();
       const result = signingUp ? await signUpWithEmail(email, password) : await signInWithEmail(email, password);
       if (result.session) {
@@ -7894,6 +7985,7 @@ window.IronLog = {
     if (button) button.disabled = true;
     IronLog.clearAuthError();
     try {
+      await pendingSignOut;
       await signInWithGoogle();
     } catch (err) {
       const message = authErrorMessage(err);
@@ -7908,18 +8000,20 @@ window.IronLog = {
   },
 
   async handleSignOut() {
+    if (pendingSignOut) return;
+    const guestPass = sessionStorage.getItem('il_guest_pass');
+    sessionStorage.removeItem('il_guest_pass');
+    pendingSignOut = signOutUser();
     try {
-      await signOutUser();
+      await pendingSignOut;
       disconnectSync();
-      sessionStorage.removeItem('il_guest_pass');
-      stopRestTimer();
-      refreshChatForAccount();
       closeModal();
-      applyTheme();
-      renderApp();
       showToast('Signed out on this device.');
     } catch (err) {
+      if (guestPass) sessionStorage.setItem('il_guest_pass', guestPass);
       showToast(authErrorMessage(err));
+    } finally {
+      pendingSignOut = null;
     }
   },
 
