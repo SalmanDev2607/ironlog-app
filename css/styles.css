@@ -1064,3 +1064,123 @@ th {
 
 
 
+
+/* Training and account screens */
+[hidden] { display: none !important; }
+
+:focus-visible {
+  outline: 2px solid var(--ac);
+  outline-offset: 3px;
+}
+
+button:disabled {
+  cursor: wait;
+  opacity: .65;
+}
+
+body { max-width: 760px; }
+.gr { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.app-header { gap: 10px; }
+.app-brand { min-width: 0; }
+.app-actions { justify-content: flex-end; }
+.sync-pill { max-width: 145px; }
+.sync-pill span:last-child { overflow: hidden; text-overflow: ellipsis; }
+.sync-pill .sync-dot { flex: none; }
+
+.welcome {
+  width: min(100%, 460px);
+  margin: 0 auto;
+  padding-top: clamp(28px, 7vh, 76px);
+}
+
+.welcome-brand {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin: 0 0 24px;
+}
+
+.welcome-brand img { width: 56px; height: 56px; border-radius: 14px; }
+.welcome-brand h1 { font-size: 42px; }
+.welcome-brand p, .welcome-local p { margin: 6px 0 0; color: var(--mu); }
+.welcome-local { border-color: var(--ac); }
+.welcome-local button, .auth-card form button { margin-top: 16px; }
+.welcome-privacy { display: block; color: var(--mu); text-align: center; padding: 12px; }
+.auth-card .auth-tabs { gap: 4px; border: 0; background: var(--bg); padding: 4px; border-radius: var(--radius-sm); }
+.auth-card .auth-tab { border: 0; background: transparent; min-height: 42px; color: var(--mu); }
+.auth-card .auth-tab.active { color: var(--tx); background: var(--cd-hover); }
+.auth-card .auth-tab:hover { color: var(--tx); }
+.auth-card .link-btn { background: none; color: var(--tx); padding: 10px 0; text-decoration: underline; }
+.auth-card .link-btn:hover { color: var(--ac); }
+.form-error { padding: 9px 12px; border-radius: var(--radius-sm); background: var(--rd-bg); color: var(--rd); }
+
+.workout-hero {
+  padding: clamp(16px, 4vw, 26px);
+  border-color: color-mix(in srgb, var(--ac) 50%, var(--bd));
+  background: linear-gradient(125deg, color-mix(in srgb, var(--ac) 9%, var(--cd)), var(--cd) 70%);
+}
+
+.workout-hero h2 { font-size: clamp(28px, 6vw, 42px); }
+.workout-kicker { color: var(--mu); margin: 0 0 4px; font-weight: 600; }
+.finish-workout { background: var(--gn); color: var(--bg); }
+.finish-workout:hover { background: var(--gn); }
+
+.set-form {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) auto;
+  align-items: end;
+  gap: 8px;
+  margin-top: 10px;
+}
+
+.set-form > button { min-height: 42px; }
+.set-form input { min-width: 0; }
+.set-complete { color: var(--gn); font-size: 13px; margin-top: 8px; }
+.ch .del-set { background: transparent; padding: 0 6px; font-size: 18px; }
+.ch .del-set:hover { background: var(--rd-bg); }
+.data-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.exercise-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
+.exercise-filters button { text-transform: capitalize; }
+
+.ex-card {
+  display: flex;
+  width: 100%;
+  flex-direction: column;
+  gap: 4px;
+  align-items: stretch;
+  color: var(--tx);
+  text-align: left;
+  background: var(--cd);
+}
+
+.ex-card:hover { background: var(--cd-hover); }
+.rw summary { cursor: pointer; }
+.rw:not([open]) .cl { display: none; }
+.rw[open] .cl { display: block; }
+.rest-timer-bar { width: min(calc(100% - 32px), 520px); gap: 6px; }
+body:not(.show-training-assistant) .chat-fab,
+body:has(.rest-timer-bar) .chat-fab { display: none; }
+body:has(.rest-timer-bar) { padding-bottom: calc(160px + env(safe-area-inset-bottom)); }
+.toast-notice { max-width: min(calc(100% - 32px), 450px); width: max-content; animation-duration: 4.2s; }
+body:has(.rest-timer-bar) .toast-notice { bottom: calc(150px + env(safe-area-inset-bottom)); }
+
+@media (min-width: 680px) {
+  body { padding-inline: 24px; }
+  .c { padding: 20px; }
+  .workout-hero { padding: 26px; }
+  #exerciseResults { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  #exerciseResults .ex-card { margin: 0; }
+}
+
+@media (max-width: 420px) {
+  .app-actions .sync-pill { max-width: 94px; font-size: 12px; padding-inline: 7px; }
+  .app-actions .icon-btn { width: 36px; height: 36px; }
+  .app-actions > button[aria-label="IronLog Assistant"] { display: none; }
+  .set-form { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .set-form > button { grid-column: 1 / -1; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  .toast-notice { animation: none !important; }
+}

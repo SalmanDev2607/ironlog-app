@@ -15,13 +15,8 @@ const iconContent = fs.readFileSync(iconPath, 'utf8');
 // Clean imports and exports
 function stripModules(content) {
   return content
-    .replace(/import[\s\S]*?from\s+['"][^'"]+['"];?/g, '')
-    .replace(/import\s+['"][^'"]+['"];?/g, '')
-    .replace(/export\s+default\s+/g, '')
-    .replace(/export\s+const\s+/g, 'const ')
-    .replace(/export\s+function\s+/g, 'function ')
-    .replace(/export\s+let\s+/g, 'let ')
-    .replace(/export\s+\{[\s\S]*?\};?/g, '');
+    .replace(/^import\s+(?:[^;]*?\s+from\s+)?['"][^'"]+['"][ \t]*;?[ \t]*$/gm, '')
+    .replace(/^export\s+(?=(?:async\s+)?(?:function|const|let|class)\b)/gm, '');
 }
 
 const exercisesJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'exercises.js'), 'utf8'));
@@ -31,16 +26,16 @@ const iconsJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'icons.js'
 const chatbotJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'chatbot.js'), 'utf8'));
 const supabaseJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'supabase.js'), 'utf8'));
 const syncJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'sync.js'), 'utf8'));
-const appJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'app.js'), 'utf8'))
-  .replace(/if \('serviceWorker' in navigator\) \{[\s\S]*?\n  \}/g, '// Service worker omitted in file:// standalone mode');
+const appJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'app.js'), 'utf8'));
 
 const iconDataUri = `data:image/svg+xml;base64,${Buffer.from(iconContent).toString('base64')}`;
 
+const vm = require('node:vm');
 const standaloneHtml = `<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1, user-scalable=no">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <title>IronLog – Gym & Hypertrophy Tracker</title>
   
   <meta name="description" content="Adaptive Push-Pull-Legs gym tracker with golden-era proportion targets, muscle recovery tracking, and smart progressive overload.">
@@ -54,25 +49,15 @@ const standaloneHtml = `<!DOCTYPE html>
   <link rel="icon" type="image/svg+xml" href="${iconDataUri}">
   <link rel="apple-touch-icon" href="${iconDataUri}">
   
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap" rel="stylesheet">
-  
   <style>
 ${cssContent}
   </style>
-  <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-  <script>
-    if (typeof supabase !== 'undefined' && !window.supabase) {
-      window.supabase = supabase;
-    }
-  </script>
 </head>
 <body>
-  <div id="app"></div>
-  <nav id="nv"></nav>
+  <main id="app"></main>
+  <nav id="nv" aria-label="Training navigation"></nav>
   <div id="md" onclick="if(event.target===this)IronLog.closeModal()">
-    <div id="mb"></div>
+    <div id="mb" role="dialog" aria-modal="true" tabindex="-1"></div>
   </div>
 
   <script>
@@ -104,5 +89,7 @@ ${appJs}
 </html>
 `;
 
-fs.writeFileSync(path.join(rootDir, 'standalone.html'), standaloneHtml);
+const script = standaloneHtml.match(/<script>\s*([\s\S]*?)<\/script>/)[1];
+new vm.Script(script, { filename: 'standalone.html' });
+fs.writeFileSync(path.join(rootDir, 'standalone.html'), standaloneHtml.replaceAll('./icons/icon.svg', iconDataUri));
 console.log('Successfully generated standalone.html (size: ' + Math.round(standaloneHtml.length / 1024) + ' KB)');

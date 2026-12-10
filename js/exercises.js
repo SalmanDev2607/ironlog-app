@@ -1171,6 +1171,17 @@ export const WORKOUT_SPLITS = [
   ['Legs & Abs', ['sq', 'lp', 'rd', 'lc', 'cf', 'hl', 'ab_wheel']]
 ];
 
+export function getLocalDate(date = new Date()) {
+  const pad = value => String(value).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+}
+
+export function getScheduledWorkout(state, date = new Date()) {
+  if (state?.ov?.d === getLocalDate(date)) return WORKOUT_SPLITS[state.ov.i] || null;
+  const index = (date.getDay() + 6) % 7;
+  return index < 6 ? WORKOUT_SPLITS[index] : null;
+}
+
 /**
  * Calculates current proportion score (ratio of actual to golden target)
  */
@@ -1182,7 +1193,7 @@ export function getMuscleScore(muscle, state) {
   if (!k) return null;
   const gender = state.p.g === 'f' ? 'f' : 'm';
   const ratio = GOLDEN_RATIOS[gender][k];
-  if (!ratio || !state.p.h) return null;
+  if (!ratio || !state.p.h || !Number.isFinite(lastM[k])) return null;
   const target = state.p.h * ratio;
   return lastM[k] / target;
 }
@@ -1199,13 +1210,16 @@ export function getMuscleRecovery(muscle, state, exercisesDict = DEFAULT_EXERCIS
   for (let i = state.s.length - 1; i >= 0; i--) {
     const session = state.s[i];
     if (!session || !session.sets) continue;
-    const setsForMuscle = session.sets.filter(s => {
+    if (!Number.isFinite(session.end)) continue;
+    let setsForMuscle = 0;
+    for (const s of session.sets) {
       const ex = exercisesDict[s.ex] || state.customExercises?.[s.ex];
-      return ex && ex.primary === muscle;
-    });
+      if (ex?.primary === muscle) setsForMuscle++;
+      if (setsForMuscle >= 3) break;
+    }
 
-    if (setsForMuscle.length >= 3) {
-      const hours = (Date.now() - session.end) / (3600 * 1000);
+    if (setsForMuscle >= 3) {
+      const hours = Math.max(0, (Date.now() - session.end) / 3600000);
       if (hours < 36) {
         return { status: 'red', label: 'Recovering', hours: Math.round(hours) };
       } else if (hours < 56) {
@@ -1251,8 +1265,8 @@ export function getSuggestedWeight(exId, state, exercisesDict = DEFAULT_EXERCISE
   // Check previous logged sets for this exercise
   if (state.s && state.s.length) {
     for (let i = state.s.length - 1; i >= 0; i--) {
-      const match = state.s[i].sets?.filter(s => s.ex === exId).pop();
-      if (match && match.w) return match.w;
+      const match = state.s[i].sets?.findLast(s => s.ex === exId);
+      if (match && Number.isFinite(match.w)) return match.w;
     }
   }
 

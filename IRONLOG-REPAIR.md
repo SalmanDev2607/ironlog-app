@@ -1,0 +1,37 @@
+# IronLog maintenance report
+
+December 10, 2026
+
+The production site is [IronLog on GitHub Pages](https://salmandev2607.github.io/ironlog-app/). The repository is [SalmanDev2607/ironlog-app](https://github.com/SalmanDev2607/ironlog-app). The configured personal SSH key authenticated as `SalmanDev2607`.
+
+## What changed
+
+| Area | Changes |
+| --- | --- |
+| Home and workout | Made local training the primary option. Simplified onboarding, workout selection, and set entry. Bodyweight sets accept zero added weight, additional sets can be edited before logging, and active workouts stay linked to their original workout plan. |
+| Offline PWA and standalone | Separated the app shell from optional CDN assets. The PWA opens offline after an initial online visit, including direct links to specific tabs. The standalone build embeds its icon, loads without external scripts or fonts, and validates the bundled JavaScript during compilation. |
+| Sign-in and account access | Handled email confirmation and recovery callbacks once, verified that a recovery session was established, removed callback credentials from the URL, and kept local training available while cloud auth was unavailable. Google sign-in checks availability before redirecting. |
+| Cloud backups | Isolated saved logs by account on a shared device. The first account can adopt an existing guest or legacy log on that device. Sync merges new logs, preserves dated edits and deletions, retries concurrent updates, and avoids uploading an in-progress session. Signing out preserves the account’s active workout on the device. |
+| Progress, exercises, and settings | Fixed exercise search focus, keyboard controls, and the recovery view toggle. Weight trends use calendar days. Rest timing uses the elapsed wall clock. Settings provide JSON backup and restore and CSV workout export. Older backups with legacy set and measurement fields are supported. |
+| Optional assistant | Fixed schedule answers around rest days and overrides. Scoped chat and AI settings to the current local account. Removed the public client-side admin passcode. The optional Supabase vector migration gates corpus writes on a trusted admin role and keeps embeddings tied to their model. Previously saved browser AI configuration must be re-entered in the new Assistant settings. |
+
+## Verification
+
+- `npm test` passes the state and sync regressions, authentication callback regressions, assistant tests, and standalone JavaScript compilation.
+- Chrome tests at mobile and desktop widths covered guest logging, zero-weight sets, rest timer pause, reload and finish, exercise filtering and focus, safe custom exercise names, JSON and CSV downloads, standalone startup, and offline reload of the installed PWA.
+- The browser tests used a simulated Supabase backend to cover email sign-in, manual sync, switching accounts on one device, retaining an active workout on sign-out, and the password recovery callback. Real email delivery, Google OAuth, and database policies still require the production Supabase project.
+
+## Production Supabase follow-up
+
+The public hostname `meioyarhiguhjlbjjlkx.supabase.co` returned DNS NXDOMAIN. That is consistent with a paused project. A signed-in project owner must confirm the project state. The existing project was left in place to preserve its authentication and training data. [Supabase DNS troubleshooting](https://supabase.com/kb/troubleshooting/nxdomain-error-connecting-to-a-supabase-project)
+
+1. Open the [IronLog project dashboard](https://supabase.com/dashboard/project/meioyarhiguhjlbjjlkx). If it is paused, select **Resume project**. [Supabase project pausing](https://supabase.com/docs/guides/platform/free-project-pausing)
+2. When the hostname resolves, confirm the production Site URL and redirect allowlist include `https://salmandev2607.github.io/ironlog-app/`. Verify that the Google provider is enabled and that Google’s authorized redirect URI matches the callback shown by Supabase. [Supabase Google sign-in setup](https://supabase.com/docs/guides/auth/social-sign-in/auth-google)
+3. Test email signup and confirmation, password reset, Google sign-in, and sync using an owner-controlled test account. For sync, confirm that a workout created in one session appears in a second session for the same account.
+4. If Supabase already hosts the optional shared assistant index, review and apply [the vector SQL update](supabase/rag-vector-setup.sql). This requires dashboard access and preserves the existing tables. The assistant runs locally while that index is unavailable.
+
+## Release files
+
+- [Web entry](index.html), [styles](css/styles.css), and [app, authentication, and sync modules](js/)
+- [Service worker](sw.js) and [standalone build](standalone.html)
+- [Regression tests](tests/) and [Supabase SQL](supabase/)

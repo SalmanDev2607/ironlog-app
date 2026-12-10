@@ -105,7 +105,7 @@
     <ul>
       <li>No personal data is collected or transmitted to any server</li>
       <li>Workout data (exercises, sets, reps, weights, check-ins) is stored <strong>only in your browser's <code>localStorage</code></strong> on your device</li>
-      <li>Data never leaves your device in guest mode</li>
+      <li>Training logs stay on the device in local mode. Optional cloud assistant requests are described below.</li>
       <li>Clearing browser data will erase all locally stored workout history</li>
     </ul>
 
@@ -155,7 +155,7 @@
     <p>Workout data is stored in your browser's <code>localStorage</code>. This data is private to your browser and device. It is not shared unless you are signed in with cloud sync enabled.</p>
 
     <h3>Cloud Storage (Supabase)</h3>
-    <p>Account and workout data for signed-in users is stored on <a href="https://supabase.com" target="_blank">Supabase</a>, our backend-as-a-service provider. Supabase stores data in encrypted form and uses <strong>Row Level Security (RLS)</strong> — a database-level access control that ensures you can only ever read and write your own data. No other user or administrator can query your rows.</p>
+    <p>Account and workout data for signed-in users is stored on <a href="https://supabase.com" target="_blank">Supabase</a>, our backend-as-a-service provider. Supabase stores data in encrypted form and uses <strong>Row Level Security (RLS)</strong> — a database-level access control that ensures you can only ever read and write your own data. Other app accounts can only access their own rows.</p>
     <p>Supabase's full privacy policy: <a href="https://supabase.com/privacy" target="_blank">supabase.com/privacy</a></p>
 
     <h3>Encryption</h3>
@@ -206,6 +206,8 @@
     <p>IronLog is available worldwide. By using the app and creating an account, you consent to your data being processed and stored in the regions where Supabase operates its infrastructure (primarily USA and EU). Supabase complies with applicable data protection laws.</p>
 
     <h2>13. Service Workers &amp; Offline Use</h2>
+    <h3>Optional cloud assistant</h3>
+    <p>The assistant runs on your device by default. If you configure an API key in Assistant settings, IronLog stores the key in your browser and sends your questions and relevant profile and workout context to the provider you choose. That provider handles those requests under its own privacy policy. Remove the key to return to offline answers.</p>
     <p>IronLog uses a Service Worker to enable offline functionality and PWA installation. The Service Worker caches app files (HTML, CSS, JavaScript) on your device to allow the app to work without an internet connection. It does not cache or transmit personal data.</p>
 
     <h2>14. Changes to This Policy</h2>

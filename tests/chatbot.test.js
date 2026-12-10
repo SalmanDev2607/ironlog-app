@@ -212,10 +212,10 @@ async function runTests() {
     const def = chatbot.getAiConfig();
     assert.strictEqual(def.provider, 'gemini');
 
-    chatbot.setAiConfig({ provider: 'gemini', apiKey: 'test_key_123', model: 'gemini-1.5-flash' });
+    chatbot.setAiConfig({ provider: 'gemini', apiKey: 'test_key_123', model: 'gemini-3.5-flash-lite' });
     const updated = chatbot.getAiConfig();
     assert.strictEqual(updated.apiKey, 'test_key_123');
-    assert.strictEqual(updated.model, 'gemini-1.5-flash');
+    assert.strictEqual(updated.model, 'gemini-3.5-flash-lite');
   });
 
   // 12. Hybrid RAG Retrieval (Fallback & Chunk retrieval)
@@ -247,7 +247,7 @@ async function runTests() {
     const chunks = chatbot.retrieveRagChunks('tomorrow workout');
     const res = chatbot.generateLocalRagResponse('wht is my tommrows workout', chunks);
     assert.match(res, /Tomorrow/);
-    assert.match(res, /Scheduled Routine/);
+    assert.match(res, /Scheduled Routine|Rest Day/);
   });
 
   // 16. Day After Tomorrow Workout Resolution & Timeframe Isolation
@@ -255,43 +255,20 @@ async function runTests() {
     const sim = chatbot.calculateSimilarity('What is my tomorrow\'s workout', 'What is my day after tomorrow\'s workout');
     assert.ok(sim < 0.50, `Expected low similarity between tomorrow and day after tomorrow, got ${sim}`);
 
-    const res = chatbot.resolveWorkoutScheduleQuery('What is my day after tomorrow\'s workout');
+    const res = chatbot.resolveWorkoutScheduleQuery('What is my day after tomorrow\'s workout', new Date(2026, 11, 13, 12));
     assert.ok(res !== null);
     assert.match(res, /The Day After Tomorrow/);
     assert.match(res, /Pull A/);
   });
 
-  // 17. Admin Authentication & Session Management
-  test('verifyAdminPasscode and isAdminSession enforce admin restrictions', () => {
-    global.sessionStorage.clear();
-    assert.strictEqual(chatbot.isAdminSession(), false);
-
-    // Wrong passcode fails
-    const wrong = chatbot.verifyAdminPasscode('wrong-pass');
-    assert.strictEqual(wrong, false);
-    assert.strictEqual(chatbot.isAdminSession(), false);
-
-    // Correct default passcode succeeds
-    const ok = chatbot.verifyAdminPasscode('ironlog-admin-2026');
-    assert.strictEqual(ok, true);
-    assert.strictEqual(chatbot.isAdminSession(), true);
-
-    // Locking ends admin session
-    chatbot.lockAdminSession();
-    assert.strictEqual(chatbot.isAdminSession(), false);
-  });
-
-  // 18. Admin Passcode Customization
-  test('setAdminPasscode updates master passcode and enforces minimum length', () => {
-    assert.throws(() => chatbot.setAdminPasscode('123'), /at least 6 characters/);
-
-    chatbot.setAdminPasscode('my-new-secret-2026');
-    assert.strictEqual(chatbot.verifyAdminPasscode('ironlog-admin-2026'), false);
-    assert.strictEqual(chatbot.verifyAdminPasscode('my-new-secret-2026'), true);
-
-    // Reset back to default for subsequent tests
-    chatbot.setAdminPasscode('ironlog-admin-2026');
-    chatbot.lockAdminSession();
+  await testAsync('schedule queries recognize rest days and an override beyond the weekly split', async () => {
+    const stateModule = await import('../js/state.js');
+    const state = stateModule.getState();
+    const sunday = new Date(2026, 11, 13, 12);
+    assert.match(chatbot.resolveWorkoutScheduleQuery('What is my workout today?', sunday), /Rest Day/);
+    state.ov = { d: '2026-12-13', i: 10 };
+    assert.match(chatbot.resolveWorkoutScheduleQuery('What is my workout today?', sunday), /Full Body/);
+    state.ov = null;
   });
 
   // 19. Write-Only API Key Behavior (Preserved on empty input)
@@ -301,11 +278,11 @@ async function runTests() {
     assert.strictEqual(saved.apiKey, 'secret_gemini_key_xyz');
 
     // Updating provider/model without touching apiKey retains the saved secret
-    chatbot.setAiConfig({ provider: 'openai', model: 'gpt-4o-mini' });
+    chatbot.setAiConfig({ model: 'gemini-3.5-flash-lite' });
     const updated = chatbot.getAiConfig();
     assert.strictEqual(updated.apiKey, 'secret_gemini_key_xyz');
-    assert.strictEqual(updated.provider, 'openai');
-    assert.strictEqual(updated.model, 'gpt-4o-mini');
+    assert.strictEqual(updated.provider, 'gemini');
+    assert.strictEqual(updated.model, 'gemini-3.5-flash-lite');
   });
 
   console.log(`\nResults: ${passed} passed, ${failed} failed`);

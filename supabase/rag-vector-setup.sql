@@ -12,7 +12,7 @@ create table if not exists public.ironlog_rag_documents (
   title text not null,
   category text not null,
   content text not null,
-  embedding vector(768), -- 768 dimensions standard for Google Gemini text-embedding-004
+  embedding vector(768),
   updated_at timestamp with time zone default timezone('utc'::text, now())
 );
 
@@ -26,16 +26,20 @@ create policy "Allow public read access to knowledge chunks"
   for select
   using (true);
 
--- Allow authenticated users or service role to update/insert chunks
+-- Shared editorial content can only be changed by an account with trusted app metadata.
+alter table public.ironlog_rag_documents add column if not exists embedding_model text;
 drop policy if exists "Allow auth users to upsert knowledge chunks" on public.ironlog_rag_documents;
-create policy "Allow auth users to upsert knowledge chunks"
+drop policy if exists "Allow admins to update knowledge chunks" on public.ironlog_rag_documents;
+create policy "Allow admins to update knowledge chunks"
   on public.ironlog_rag_documents
-  for all
-  using (auth.uid() is not null);
+  for all to authenticated
+  using (auth.jwt() -> 'app_metadata' ->> 'role' = 'admin')
+  with check (auth.jwt() -> 'app_metadata' ->> 'role' = 'admin');
 
 -- 5. Create the Vector Search RPC function (Cosine Similarity)
 create or replace function match_ironlog_documents (
   query_embedding vector(768),
+  query_model text,
   match_threshold float default 0.40,
   match_count int default 3
 )
@@ -58,9 +62,10 @@ begin
     1 - (ironlog_rag_documents.embedding <=> query_embedding) as similarity
   from ironlog_rag_documents
   where ironlog_rag_documents.embedding is not null
+    and ironlog_rag_documents.embedding_model = query_model
     and 1 - (ironlog_rag_documents.embedding <=> query_embedding) > match_threshold
   order by ironlog_rag_documents.embedding <=> query_embedding
-  limit match_count;
+  limit greatest(0, least(match_count, 20));
 end;
 $$;
 

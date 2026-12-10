@@ -1,11 +1,13 @@
-// IronLog Offline-First Cloud Synchronization Engine
-
-import { getClient, getCurrentUser, isSupabaseConfigured, onAuthChange } from './supabase.js';
-import { getState, saveState, setOnSaveListener, DEFAULT_STATE } from './state.js';
+// IronLog offline-first cloud backup.
+import { ensureClient, getClient, supportsCloudAuth } from './supabase.js';
+import {
+  compareWorkouts, DEFAULT_STATE, getState, getLocalAccount, normalizeState,
+  replaceSyncedState, setOnSaveListener, switchLocalAccount, SYNC_FIELDS, workoutKey
+} from './state.js';
 
 export const SYNC_STATUS = {
-  UNCONFIGURED: 'unconfigured',
   GUEST: 'guest',
+  PENDING: 'pending',
   SYNCING: 'syncing',
   SYNCED: 'synced',
   OFFLINE: 'offline',
@@ -13,263 +15,211 @@ export const SYNC_STATUS = {
 };
 
 let currentSyncStatus = SYNC_STATUS.GUEST;
-let statusChangeListeners = [];
-let pushDebounceTimer = null;
+let statusListeners = [];
+let pushTimer;
 let lastSyncedTime = null;
 let currentUser = null;
+let activeSync = null;
+let authSubscription = null;
+let onUpdate = null;
 
-/**
- * Register a listener for sync status updates
- */
-export function onSyncStatusChange(fn) {
-  statusChangeListeners.push(fn);
-  fn(currentSyncStatus, { user: currentUser, lastSynced: lastSyncedTime });
-  return () => {
-    statusChangeListeners = statusChangeListeners.filter(l => l !== fn);
-  };
+export function onSyncStatusChange(listener) {
+  statusListeners.push(listener);
 }
 
-function setStatus(status) {
+function setSyncStatus(status) {
   currentSyncStatus = status;
-  statusChangeListeners.forEach(fn => fn(currentSyncStatus, {
-    user: currentUser,
-    lastSynced: lastSyncedTime
-  }));
+  for (const listener of statusListeners) listener();
 }
 
 export function getSyncStatus() {
-  return {
-    status: currentSyncStatus,
-    user: currentUser,
-    lastSynced: lastSyncedTime,
-    isConfigured: isSupabaseConfigured()
-  };
+  return { status: currentSyncStatus, user: currentUser, lastSynced: lastSyncedTime };
 }
 
-/**
- * Merge remote state with local state without data loss
- */
+function mergeDatedEntries(key, local, remote, clocks) {
+  const localEntries = new Map(local[key].map(entry => [entry.d, entry]));
+  const remoteEntries = new Map(remote[key].map(entry => [entry.d, entry]));
+  const dates = new Set([...localEntries.keys(), ...remoteEntries.keys()]);
+  return [...dates].sort().flatMap(date => {
+    const clock = `${key}:${date}`;
+    const localTime = local._sync[clock] || 0;
+    const remoteTime = remote._sync[clock] || 0;
+    if (localTime || remoteTime) clocks[clock] = Math.max(localTime, remoteTime);
+    const entry = localTime >= remoteTime && (localTime || localEntries.has(date))
+      ? localEntries.get(date)
+      : remoteEntries.get(date);
+    return entry ? [entry] : [];
+  });
+}
+
 export function mergeStates(local, remote) {
   if (!remote) return local;
-  if (!local) return remote;
-
-  // 1. Merge completed workout sessions (union by start timestamp & date)
-  const mergedSessions = [...(local.s || [])];
-  const localSessionKeys = new Set(mergedSessions.map(s => `${s.d}_${s.start || s.n}`));
-
-  (remote.s || []).forEach(remS => {
-    const key = `${remS.d}_${remS.start || remS.n}`;
-    if (!localSessionKeys.has(key)) {
-      mergedSessions.push(remS);
-      localSessionKeys.add(key);
+  const merged = { ...local, _sync: { ...remote._sync, ...local._sync } };
+  for (const [field, time] of Object.entries(remote._sync)) {
+    merged._sync[field] = Math.max(time, local._sync[field] || 0);
+  }
+  for (const key of SYNC_FIELDS) {
+    const localTime = local._sync[key] || 0;
+    const remoteTime = remote._sync[key] || 0;
+    if (remoteTime > localTime || (!localTime && !remoteTime && local[key] === DEFAULT_STATE[key])) {
+      merged[key] = remote[key];
     }
-  });
-  // Sort chronologically
-  mergedSessions.sort((a, b) => (a.start || 0) - (b.start || 0));
+  }
 
-  // 2. Merge weight history (by date, latest wins)
-  const weightMap = new Map();
-  (local.w || []).forEach(entry => weightMap.set(entry.d, entry));
-  (remote.w || []).forEach(entry => {
-    if (!weightMap.has(entry.d)) {
-      weightMap.set(entry.d, entry);
-    }
-  });
-  const mergedWeights = Array.from(weightMap.values()).sort((a, b) => a.d.localeCompare(b.d));
-
-  // 3. Merge body measurements (by date)
-  const measurementMap = new Map();
-  (local.m || []).forEach(entry => measurementMap.set(entry.d, entry));
-  (remote.m || []).forEach(entry => {
-    if (!measurementMap.has(entry.d)) {
-      measurementMap.set(entry.d, entry);
-    }
-  });
-  const mergedMeasurements = Array.from(measurementMap.values()).sort((a, b) => a.d.localeCompare(b.d));
-
-  // 4. Merge custom exercises
-  const mergedCustom = {
-    ...(remote.customExercises || {}),
-    ...(local.customExercises || {})
-  };
-
-  // 5. Profile & Settings
-  const profile = local.p || remote.p || null;
-  const theme = local.theme || remote.theme || 'dark';
-  const u = local.u || remote.u || 'cm';
-  const wu = local.wu || remote.wu || 'kg';
-  const restTimerDuration = local.restTimerDuration || remote.restTimerDuration || 90;
-
-  return {
-    ...DEFAULT_STATE,
-    ...local,
-    p: profile,
-    s: mergedSessions,
-    w: mergedWeights,
-    m: mergedMeasurements,
-    customExercises: mergedCustom,
-    theme,
-    u,
-    wu,
-    restTimerDuration
-  };
+  merged.w = mergeDatedEntries('w', local, remote, merged._sync);
+  merged.m = mergeDatedEntries('m', local, remote, merged._sync);
+  const workouts = new Map(remote.s.map(workout => [workoutKey(workout), workout]));
+  for (const workout of local.s) workouts.set(workoutKey(workout), workout);
+  merged.s = [...workouts.values()].sort(compareWorkouts);
+  merged.customExercises = { ...remote.customExercises, ...local.customExercises };
+  return merged;
 }
 
-/**
- * Pull latest user data from Supabase
- */
-export async function pullFromCloud() {
-  if (!navigator.onLine) {
-    setStatus(SYNC_STATUS.OFFLINE);
-    return false;
-  }
+function cloudSnapshot(state) {
+  const { a, ov, x, ...snapshot } = state;
+  return snapshot;
+}
 
-  const client = getClient();
-  if (!client || !currentUser) {
-    setStatus(isSupabaseConfigured() ? SYNC_STATUS.GUEST : SYNC_STATUS.UNCONFIGURED);
-    return false;
-  }
+function canonicalJson(value) {
+  return JSON.stringify(value, (_, item) => {
+    if (!item || typeof item !== 'object' || Array.isArray(item)) return item;
+    return Object.fromEntries(Object.keys(item).sort().map(key => [key, item[key]]));
+  });
+}
 
+async function synchronize(client, userId) {
   try {
-    setStatus(SYNC_STATUS.SYNCING);
+    setSyncStatus(SYNC_STATUS.SYNCING);
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const { data, error } = await client.from('user_data')
+        .select('state, updated_at').eq('user_id', userId).maybeSingle();
+      if (currentUser?.id !== userId) return false;
+      if (error) throw error;
 
-    const { data, error } = await client
-      .from('user_data')
-      .select('state, updated_at')
-      .eq('user_id', currentUser.id)
-      .maybeSingle();
+      const local = getState();
+      const remote = data?.state ? normalizeState(data.state) : null;
+      const merged = mergeStates(local, remote);
+      const snapshot = cloudSnapshot(merged);
+      if (canonicalJson(snapshot) !== canonicalJson(cloudSnapshot(local))) {
+        replaceSyncedState(merged);
+        onUpdate?.();
+      }
 
-    if (error) throw error;
-
-    if (data && data.state) {
-      const currentState = getState();
-      const merged = mergeStates(currentState, data.state);
-      
-      // Update memory state
-      Object.assign(currentState, merged);
-      saveState(); // write to localStorage
+      if (!remote || canonicalJson(snapshot) !== canonicalJson(cloudSnapshot(remote))) {
+        const updatedAt = new Date(Math.max(Date.now(), (Date.parse(data?.updated_at) || 0) + 1)).toISOString();
+        const row = { user_id: userId, state: snapshot, updated_at: updatedAt };
+        if (data) {
+          const result = await client.from('user_data').update(row).eq('user_id', userId)
+            .eq('updated_at', data.updated_at).select('user_id').maybeSingle();
+          if (currentUser?.id !== userId) return false;
+          if (result.error) throw result.error;
+          if (!result.data) continue;
+        } else {
+          const result = await client.from('user_data').insert(row);
+          if (currentUser?.id !== userId) return false;
+          if (result.error?.code === '23505') continue;
+          if (result.error) throw result.error;
+        }
+      }
 
       lastSyncedTime = new Date();
-      setStatus(SYNC_STATUS.SYNCED);
-      return true;
-    } else {
-      // First time cloud user: upload local guest data to cloud!
-      await pushToCloud();
+      setSyncStatus(pushTimer ? SYNC_STATUS.PENDING : SYNC_STATUS.SYNCED);
       return true;
     }
+    throw new Error('Another device updated this backup. Try syncing again.');
   } catch (err) {
-    console.error('Failed to pull user data from Supabase:', err);
-    setStatus(SYNC_STATUS.ERROR);
+    console.warn('Cloud sync failed:', err.message);
+    if (currentUser?.id === userId) setSyncStatus(navigator.onLine ? SYNC_STATUS.ERROR : SYNC_STATUS.OFFLINE);
     return false;
   }
 }
 
-/**
- * Push local state to Supabase
- */
-export async function pushToCloud() {
+export async function pullFromCloud() {
   if (!navigator.onLine) {
-    setStatus(SYNC_STATUS.OFFLINE);
+    setSyncStatus(SYNC_STATUS.OFFLINE);
     return false;
   }
-
   const client = getClient();
-  if (!client || !currentUser) return false;
+  const userId = currentUser?.id;
+  if (!client || !userId) return false;
+  if (activeSync?.userId === userId) return activeSync.promise;
 
+  clearTimeout(pushTimer);
+  pushTimer = undefined;
+  const promise = synchronize(client, userId);
+  activeSync = { userId, promise };
   try {
-    setStatus(SYNC_STATUS.SYNCING);
-    const stateToSave = getState();
-
-    const { error } = await client
-      .from('user_data')
-      .upsert({
-        user_id: currentUser.id,
-        state: stateToSave,
-        updated_at: new Date().toISOString()
-      }, { onConflict: 'user_id' });
-
-    if (error) throw error;
-
-    lastSyncedTime = new Date();
-    setStatus(SYNC_STATUS.SYNCED);
-    return true;
-  } catch (err) {
-    console.error('Failed to push state to Supabase:', err);
-    setStatus(SYNC_STATUS.ERROR);
-    return false;
+    return await promise;
+  } finally {
+    if (activeSync?.promise === promise) activeSync = null;
   }
 }
 
-/**
- * Schedule a debounced push (1.5 seconds)
- */
-export function scheduleDebouncedPush() {
-  if (!currentUser || !isSupabaseConfigured()) return;
+function scheduleCloudPush() {
+  if (!currentUser) return;
+  clearTimeout(pushTimer);
+  pushTimer = undefined;
   if (!navigator.onLine) {
-    setStatus(SYNC_STATUS.OFFLINE);
+    setSyncStatus(SYNC_STATUS.OFFLINE);
     return;
   }
-
-  clearTimeout(pushDebounceTimer);
-  pushDebounceTimer = setTimeout(() => {
-    pushToCloud();
+  setSyncStatus(SYNC_STATUS.PENDING);
+  pushTimer = setTimeout(async () => {
+    // Let any read/write in flight finish before sending subsequent changes.
+    await activeSync?.promise;
+    pullFromCloud();
   }, 1500);
 }
 
-/**
- * Initialize sync listeners and auth state handling
- */
-export async function initSync(onUpdateCallback, onPasswordRecovery) {
-  // Wire auto-save hook
-  setOnSaveListener(scheduleDebouncedPush);
+function applyAuthUser(user) {
+  if (user?.id === currentUser?.id && (user || !getLocalAccount())) return;
+  clearTimeout(pushTimer);
+  pushTimer = undefined;
+  if (user) switchLocalAccount(user.id);
+  else if (getLocalAccount()) switchLocalAccount(null);
+  currentUser = user || null;
+  lastSyncedTime = null;
+  setSyncStatus(user ? SYNC_STATUS.PENDING : SYNC_STATUS.GUEST);
+  onUpdate?.();
+  if (user) setTimeout(() => pullFromCloud(), 0);
+}
 
-  // Network connectivity listeners
-  window.addEventListener('online', () => {
-    if (currentUser) {
-      pullFromCloud().then(() => onUpdateCallback?.());
-    } else {
-      setStatus(isSupabaseConfigured() ? SYNC_STATUS.GUEST : SYNC_STATUS.UNCONFIGURED);
-    }
-  });
-
-  window.addEventListener('offline', () => {
-    setStatus(SYNC_STATUS.OFFLINE);
-  });
-
-  if (!isSupabaseConfigured()) {
-    setStatus(SYNC_STATUS.UNCONFIGURED);
-    return;
-  }
-
+export async function connectSync() {
+  if (!supportsCloudAuth() || authSubscription) return;
   try {
-    currentUser = await getCurrentUser();
-    if (currentUser) {
-      await pullFromCloud();
-      onUpdateCallback?.();
-    } else {
-      setStatus(SYNC_STATUS.GUEST);
-    }
+    const client = await ensureClient();
+    if (authSubscription) return;
+    const { data } = client.auth.onAuthStateChange((event, session) => {
+      // Avoid network work inside Supabase's auth callback. Initial session absence
+      // can indicate an unreachable server, so leave the browser's log accessible.
+      if (session?.user || event === 'SIGNED_OUT') {
+        try {
+          applyAuthUser(session?.user || null);
+        } catch (err) {
+          console.warn('Could not activate account on this device:', err.message);
+          setSyncStatus(SYNC_STATUS.ERROR);
+        }
+      }
+    });
+    authSubscription = data.subscription;
   } catch (err) {
-    console.warn('Initial auth check notice:', err);
-    setStatus(SYNC_STATUS.GUEST);
+    setSyncStatus(navigator.onLine ? SYNC_STATUS.ERROR : SYNC_STATUS.OFFLINE);
   }
+}
 
-  // Subscribe to auth events
-  onAuthChange(async (event, session) => {
-    // PASSWORD_RECOVERY: user clicked the reset link — show reset form, don't log in yet
-    if (event === 'PASSWORD_RECOVERY') {
-      currentUser = session?.user || null;
-      if (onPasswordRecovery) onPasswordRecovery();
-      return;
-    }
+export function disconnectSync() {
+  authSubscription?.unsubscribe();
+  authSubscription = null;
+  applyAuthUser(null);
+}
 
-    currentUser = session?.user || null;
-    if (currentUser) {
-      await pullFromCloud();
-      onUpdateCallback?.();
-    } else {
-      setStatus(SYNC_STATUS.GUEST);
-      onUpdateCallback?.();
-    }
+export function initSync(onUpdateCallback) {
+  onUpdate = onUpdateCallback;
+  setOnSaveListener(scheduleCloudPush);
+  if (!supportsCloudAuth()) return;
+  window.addEventListener('online', () => {
+    if (currentUser) pullFromCloud();
+    else connectSync();
   });
+  window.addEventListener('offline', () => setSyncStatus(SYNC_STATUS.OFFLINE));
 }

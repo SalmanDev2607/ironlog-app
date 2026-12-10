@@ -10,7 +10,8 @@ import {
   getMuscleScore,
   getMuscleRecovery,
   getTargetSets,
-  getSuggestedWeight
+  getSuggestedWeight,
+  getScheduledWorkout
 } from './exercises.js';
 
 import {
@@ -19,6 +20,7 @@ import {
   getState,
   getTodayDate,
   getLatestWeight,
+  getLocalAccount,
   formatWeight,
   parseWeightInput,
   formatLength,
@@ -26,8 +28,7 @@ import {
   updateProjection,
   exportStateJson,
   importStateJson,
-  exportWorkoutsCsv,
-  resetState
+  exportWorkoutsCsv
 } from './state.js';
 
 import {
@@ -36,6 +37,7 @@ import {
   adjustRestTimer,
   stopRestTimer,
   isRestTimerRunning,
+  isRestTimerPaused,
   getRestTimeRemaining,
   formatTime,
   triggerHaptic
@@ -48,18 +50,19 @@ import {
   signInWithEmail,
   signInWithGoogle,
   signOutUser,
-  getSupabaseConfig,
-  setSupabaseConfig,
-  isSupabaseConfigured,
   resetPasswordForEmail,
   updatePassword,
-  handleRecoveryRedirect
+  handleRecoveryRedirect,
+  supportsCloudAuth,
+  authErrorMessage
 } from './supabase.js';
 
 import {
   initSync,
   pullFromCloud,
-  pushToCloud,
+  connectSync,
+  disconnectSync,
+  onSyncStatusChange,
   getSyncStatus,
   SYNC_STATUS
 } from './sync.js';
@@ -67,17 +70,20 @@ import {
 import {
   mountChatWidget,
   toggleChat,
-  getChatCacheStats,
   clearChatCache,
   getAiConfig,
   openAiConfigModal,
-  isAdminSession
+  refreshChatForAccount
 } from './chatbot.js';
 
 // DOM Element shortcuts
 const $ = (id) => document.getElementById(id);
 
-let currentTab = 'today';
+const tabs = ['today', 'weight', 'body', 'progress', 'exercises', 'settings'];
+const initialTab = new URLSearchParams(window.location.search).get('tab');
+let currentTab = tabs.includes(initialTab) ? initialTab : 'today';
+let modalReturnFocus;
+let lastRenderedWorkout;
 let bodyView = 'f'; // 'f' for front, 'b' for back
 let bodyPointerX = 0;
 let exerciseSearchQuery = '';
@@ -88,33 +94,46 @@ export async function initApp() {
   loadState();
   applyTheme();
 
-  // Check if user arrived via a password reset email link
-  let recoveryResult = { isRecovery: false, error: null };
-  try {
-    recoveryResult = await handleRecoveryRedirect();
-  } catch (err) {
-    console.warn('Recovery redirect handling error:', err);
-  }
-
   renderApp();
+  $('static-landing')?.setAttribute('hidden', '');
   mountChatWidget();
   setupTimerInterval();
-  initSync(
-    () => { applyTheme(); renderApp(); },
-    () => {
-      // PASSWORD_RECOVERY event fired: user clicked the reset link in their email.
-      IronLog.showPasswordResetForm();
+  let localOwner = getLocalAccount();
+  initSync(() => {
+    const nextOwner = getLocalAccount();
+    if (nextOwner !== localOwner) {
+      localOwner = nextOwner;
+      stopRestTimer();
+      refreshChatForAccount();
+      applyTheme();
+      renderApp();
+    } else if (!document.activeElement?.matches('#app input, #app select, #app textarea')) {
+      applyTheme();
+      renderApp();
     }
-  );
-
-  if (recoveryResult.error) {
-    showToast(`Reset error: ${recoveryResult.error}`);
-  } else if (recoveryResult.isRecovery) {
-    // Show the reset modal on top of the view
-    setTimeout(() => {
-      IronLog.showPasswordResetForm();
-    }, 150);
+  });
+  onSyncStatusChange(updateSyncIndicators);
+  window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
+  if (!supportsCloudAuth()) return;
+  const recovery = await handleRecoveryRedirect();
+  if (recovery.error) {
+    showToast(recovery.error);
+  } else if (recovery.isRecovery) {
+    IronLog.showPasswordResetForm();
+    return;
   }
+  connectSync();
+}
+
+function escapeMarkup(value) {
+  const entities = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' };
+  return String(value ?? '').replace(/[&<>"']/g, ch => entities[ch]);
+}
+
+function saveLocalChanges() {
+  if (saveState()) return true;
+  showToast('This device could not save your changes. Free up storage or download a backup.');
+  return false;
 }
 
 /**
@@ -142,9 +161,10 @@ export function showToast(message) {
 
   const toast = document.createElement('div');
   toast.className = 'toast-notice';
+  toast.setAttribute('role', 'status');
   toast.textContent = message;
   document.body.appendChild(toast);
-  setTimeout(() => toast.remove(), 2600);
+  setTimeout(() => toast.remove(), 4200);
 }
 
 /**
@@ -153,22 +173,38 @@ export function showToast(message) {
 export function openModal(htmlContent) {
   const md = $('md');
   const mb = $('mb');
+  if (!md.classList.contains('show')) modalReturnFocus = document.activeElement;
   mb.innerHTML = htmlContent;
   md.style.display = 'flex';
-  setTimeout(() => md.classList.add('show'), 10);
+  md.classList.add('show');
+  mb.setAttribute('aria-label', mb.querySelector('h2')?.textContent || 'IronLog dialog');
+  mb.focus();
 }
 
-/**
- * Close Modal
- */
 export function closeModal() {
   const md = $('md');
+  if (!md.classList.contains('show')) return;
   md.classList.remove('show');
-  setTimeout(() => {
-    md.style.display = 'none';
-    $('mb').innerHTML = '';
-  }, 200);
+  md.style.display = 'none';
+  $('mb').replaceChildren();
+  if (modalReturnFocus?.isConnected) modalReturnFocus.focus();
 }
+
+document.addEventListener('keydown', event => {
+  const modal = $('mb');
+  if (!$('md')?.classList.contains('show')) return;
+  if (event.key === 'Escape') closeModal();
+  if (event.key !== 'Tab') return;
+  const controls = [...modal.querySelectorAll('button, a[href], input, select, textarea')]
+    .filter(control => !control.disabled && control.getClientRects().length);
+  const first = controls[0];
+  const last = controls.at(-1);
+  if (!first || (event.shiftKey && [first, modal].includes(document.activeElement)) ||
+      (!event.shiftKey && document.activeElement === last)) {
+    event.preventDefault();
+    (event.shiftKey ? last : first)?.focus();
+  }
+});
 
 /**
  * Format date for header
@@ -186,12 +222,8 @@ function getFormattedHeaderDate() {
  */
 function getTodayWorkout() {
   const state = getState();
-  const todayStr = getTodayDate();
-  if (state.ov && state.ov.d === todayStr) {
-    return state.ov.i < 0 ? null : WORKOUT_SPLITS[state.ov.i];
-  }
-  const dayIndex = (new Date().getDay() + 6) % 7; // Monday=0 ... Sunday=6
-  return dayIndex > 5 ? null : WORKOUT_SPLITS[dayIndex];
+  if (state.a?.exerciseIds) return [state.a.n || 'Workout', state.a.exerciseIds];
+  return getScheduledWorkout(state, new Date(state.a?.start || Date.now()));
 }
 
 /**
@@ -199,7 +231,7 @@ function getTodayWorkout() {
  */
 function getDailyMods() {
   const state = getState();
-  const todayStr = getTodayDate();
+  const todayStr = getTodayDate(new Date(state.a?.start || Date.now()));
   if (!state.x || state.x.d !== todayStr) {
     state.x = { d: todayStr, rm: [], add: [], fo: [] };
   }
@@ -218,59 +250,55 @@ function getAllExercises() {
  * Renders Top Header
  */
 function renderHeader() {
-  const state = getState();
   const isDark = document.documentElement.getAttribute('data-theme') === 'dark';
-  const syncInfo = getSyncStatus();
+  const status = syncPresentation();
 
-  let syncLabel = 'Sync';
-  let syncDotClass = 'guest';
-  let syncTooltip = 'Sign in to sync your workouts across devices';
-
-  if (syncInfo.status === SYNC_STATUS.SYNCING) {
-    syncLabel = 'Syncing...';
-    syncDotClass = 'syncing';
-    syncTooltip = 'Uploading changes to cloud...';
-  } else if (syncInfo.status === SYNC_STATUS.SYNCED && syncInfo.user) {
-    const emailPrefix = syncInfo.user.email ? syncInfo.user.email.split('@')[0] : 'Synced';
-    syncLabel = emailPrefix;
-    syncDotClass = 'synced';
-    syncTooltip = `Signed in as ${syncInfo.user.email}. Workouts are backed up.`;
-  } else if (syncInfo.status === SYNC_STATUS.OFFLINE) {
-    syncLabel = 'Offline';
-    syncDotClass = 'offline';
-    syncTooltip = 'Offline mode. Changes are saved locally.';
-  } else if (syncInfo.status === SYNC_STATUS.UNCONFIGURED) {
-    syncLabel = 'Cloud Setup';
-    syncDotClass = 'guest';
-    syncTooltip = 'Connect Supabase in Settings to enable cloud backup';
-  }
-  
   return `
     <header class="app-header">
       <div class="app-brand">
-        <img src="./icons/icon.svg" alt="IronLog Logo" class="app-logo">
+        <img src="./icons/icon.svg" alt="" class="app-logo">
         <div>
           <h1 style="font-size:24px;letter-spacing:1px">IRONLOG</h1>
           <div class="mu-sm">${getFormattedHeaderDate()}</div>
         </div>
       </div>
       <div class="app-actions">
-        <button class="sync-pill" onclick="IronLog.openAuthModal()" title="${syncTooltip}">
-          <span class="sync-dot ${syncDotClass}"></span>
-          <span>${syncLabel}</span>
+        <button ${supportsCloudAuth() ? '' : 'hidden'} class="sync-pill" data-sync-button onclick="IronLog.openAuthModal()" title="${status.description}">
+          <span class="sync-dot ${status.dot}"></span>
+          <span>${status.label}</span>
         </button>
-        <button class="icon-btn" onclick="IronLog.toggleChat()" title="IronLog Assistant">
+        <button class="icon-btn" onclick="IronLog.toggleChat()" title="IronLog Assistant" aria-label="IronLog Assistant">
           ${ICONS.bot}
         </button>
-        <button class="icon-btn" onclick="IronLog.toggleTheme()" title="Toggle Theme">
+        <button class="icon-btn" onclick="IronLog.toggleTheme()" title="Toggle theme" aria-label="Toggle theme">
           ${isDark ? ICONS.sun : ICONS.moon}
         </button>
-        <button class="icon-btn" onclick="IronLog.setTab('settings')" title="Settings">
+        <button class="icon-btn" onclick="IronLog.setTab('settings')" title="Settings" aria-label="Settings">
           ${ICONS.settings}
         </button>
       </div>
     </header>
   `;
+}
+
+function syncPresentation() {
+  const { user, status } = getSyncStatus();
+  if (status === SYNC_STATUS.OFFLINE) return { label: 'Offline', dot: 'offline', description: 'Changes are saved on this device.' };
+  if (status === SYNC_STATUS.ERROR) return { label: 'Sync issue', dot: 'offline', description: 'Cloud sync is unavailable. Changes are saved on this device.' };
+  if (status === SYNC_STATUS.SYNCING) return { label: 'Syncing…', dot: 'syncing', description: 'Checking for cloud changes.' };
+  if (status === SYNC_STATUS.SYNCED) return { label: 'Synced', dot: 'synced', description: 'Changes are backed up to the cloud.' };
+  if (user) return { label: 'Saved locally', dot: 'guest', description: 'Waiting to sync changes.' };
+  return { label: 'Sign in', dot: 'guest', description: 'Sign in to back up your training.' };
+}
+
+function updateSyncIndicators() {
+  const status = syncPresentation();
+  for (const button of document.querySelectorAll('[data-sync-button]')) {
+    button.title = status.description;
+    button.firstElementChild.className = `sync-dot ${status.dot}`;
+    button.lastElementChild.textContent = status.label;
+  }
+  for (const text of document.querySelectorAll('[data-sync-description]')) text.textContent = status.description;
 }
 
 /**
@@ -289,7 +317,7 @@ function renderNavigation() {
   ];
 
   return tabs.map(t => `
-    <button class="${currentTab === t.id ? 'on' : ''}" onclick="IronLog.setTab('${t.id}')">
+    <button class="${currentTab === t.id ? 'on' : ''}" ${currentTab === t.id ? 'aria-current="page"' : ''} onclick="IronLog.setTab('${t.id}')">
       ${t.icon}
       <span>${t.label}</span>
     </button>
@@ -312,10 +340,10 @@ function renderRestTimerBar() {
       </div>
       <button class="icon-btn sm" onclick="IronLog.adjustRest(-15)" title="Minus 15s">-15s</button>
       <button class="icon-btn sm" onclick="IronLog.adjustRest(30)" title="Plus 30s">+30s</button>
-      <button class="icon-btn sm" onclick="IronLog.toggleRestPause()" id="restPauseBtn">
-        ${ICONS.pause}
+      <button class="icon-btn sm" onclick="IronLog.toggleRestPause()" id="restPauseBtn" aria-label="${isRestTimerPaused() ? 'Resume rest timer' : 'Pause rest timer'}">
+        ${isRestTimerPaused() ? ICONS.play : ICONS.pause}
       </button>
-      <button class="icon-btn sm" onclick="IronLog.dismissRest()" style="color:var(--rd)">
+      <button class="icon-btn sm" onclick="IronLog.dismissRest()" aria-label="Dismiss rest timer" style="color:var(--rd)">
         ${ICONS.close}
       </button>
     </div>
@@ -339,11 +367,11 @@ function renderQuickWeightWidget() {
           <div class="mu-sm">Last: ${displayVal} ${unit}</div>
         </div>
       </div>
-      <div class="r" style="margin-top:10px">
-        <input id="quickWeightInput" type="number" step="${unit === 'lbs' ? '0.2' : '0.1'}" 
+      <form class="r" style="margin-top:10px" onsubmit="event.preventDefault(); IronLog.saveQuickWeight()">
+        <input id="quickWeightInput" aria-label="Today’s weight in ${unit}" type="number" min="0.01" step="any" inputmode="decimal" required
                placeholder="${displayVal}" value="${displayVal}" style="flex:1">
-        <button onclick="IronLog.saveQuickWeight()">Save</button>
-      </div>
+        <button type="submit">Save</button>
+      </form>
     </div>
   `;
 }
@@ -351,61 +379,46 @@ function renderQuickWeightWidget() {
 /**
  * VIEW: Authentication Landing (Initial Website Open)
  */
+function renderAuthFields() {
+  const signingUp = IronLog.currentAuthTab === 'signup';
+  return `
+    <div class="auth-tabs">
+      <button type="button" id="tab_signin" class="auth-tab ${!signingUp ? 'active' : ''}" aria-pressed="${!signingUp}" onclick="IronLog.switchAuthTab('signin')">Sign in</button>
+      <button type="button" id="tab_signup" class="auth-tab ${signingUp ? 'active' : ''}" aria-pressed="${signingUp}" onclick="IronLog.switchAuthTab('signup')">Create account</button>
+    </div>
+    <p id="auth_error" class="form-error" role="alert" hidden></p>
+    <form onsubmit="event.preventDefault(); IronLog.submitAuth()">
+      <label for="auth_email">Email address</label>
+      <input id="auth_email" type="email" placeholder="you@example.com" autocomplete="email" required>
+      <label for="auth_password">Password</label>
+      <input id="auth_password" type="password" autocomplete="${signingUp ? 'new-password' : 'current-password'}" required>
+      <button id="auth_submit_btn" class="w" type="submit">${signingUp ? 'Create account' : 'Sign in'}</button>
+    </form>
+    <button type="button" id="forgotButton" class="link-btn" ${signingUp ? 'hidden' : ''} onclick="IronLog.handleForgotPassword()">Forgot password?</button>
+    <button type="button" id="googleButton" class="btn-google" onclick="IronLog.handleGoogleSignIn()">
+      ${ICONS.google}<span>Continue with Google</span>
+    </button>
+  `;
+}
+
 function renderAuthLandingView() {
   return `
-    <div style="min-height:92vh;display:flex;flex-direction:column;justify-content:center;padding:20px;max-width:460px;margin:auto">
-      <div style="text-align:center;margin-bottom:20px">
-        <img src="./icons/icon.svg" alt="IronLog Logo" style="width:64px;height:64px;border-radius:14px;margin-bottom:10px;box-shadow:0 8px 24px rgba(228,83,26,0.3)">
-        <h1 style="font-size:32px;letter-spacing:1.5px;margin:0">IRONLOG</h1>
-        <div class="mu-sm" style="font-size:13px;margin-top:4px">Hypertrophy Tracker & Aesthetic Engine</div>
-      </div>
-
-      <div class="c" style="margin:0;padding:20px">
-        <div class="auth-tabs">
-          <div id="tab_signin" class="auth-tab ${IronLog.currentAuthTab === 'signin' ? 'active' : ''}" onclick="IronLog.switchAuthTab('signin')">Sign In</div>
-          <div id="tab_signup" class="auth-tab ${IronLog.currentAuthTab === 'signup' ? 'active' : ''}" onclick="IronLog.switchAuthTab('signup')">Create Account</div>
-        </div>
-
-        <div id="auth_error" style="display:none;color:var(--rd);font-size:13px;margin-bottom:12px;padding:8px 10px;background:rgba(239,68,68,0.1);border-radius:6px"></div>
-
-        <label>Email Address</label>
-        <input id="auth_email" type="email" placeholder="you@example.com" autocomplete="email" required>
-
-        <label>Password</label>
-        <input id="auth_password" type="password" placeholder="At least 6 characters" autocomplete="current-password" required>
-
-        <button id="auth_submit_btn" class="w" style="margin-top:14px" onclick="IronLog.submitAuth()">
-          ${IronLog.currentAuthTab === 'signup' ? 'Create Account' : 'Sign In'}
-        </button>
-
-        <div style="text-align:right;margin-top:8px">
-          <button type="button" class="link-btn" onclick="IronLog.handleForgotPassword()" style="background:none;border:none;color:var(--mu);font-size:12px;cursor:pointer;padding:0;text-decoration:underline">
-            Forgot password?
-          </button>
-        </div>
-
-        <div style="display:flex;align-items:center;margin:16px 0;gap:10px">
-          <div style="flex:1;height:1px;background:var(--bd)"></div>
-          <span class="mu-sm" style="font-size:11px;text-transform:uppercase">Or</span>
-          <div style="flex:1;height:1px;background:var(--bd)"></div>
-        </div>
-
-        <button type="button" class="btn-google" onclick="IronLog.handleGoogleSignIn()">
-          ${ICONS.google}
-          <span>Continue with Google</span>
-        </button>
-      </div>
-
-      <div style="margin-top:16px;text-align:center">
-        <button class="g" style="width:100%;padding:12px;font-size:15px;background:var(--cd)" onclick="IronLog.enterAsGuest()">
-          Continue as Guest (Enter without login) →
-        </button>
-        <div class="mu-sm" style="margin-top:8px;font-size:12px;line-height:1.4">
-          Browse all exercises and training routines as a guest.<br>
-          <span style="color:var(--ac);font-weight:600">Note: Account is required to check in and record workouts.</span>
-        </div>
-      </div>
-    </div>
+    <section class="welcome">
+      <header class="welcome-brand">
+        <img src="./icons/icon.svg" alt="">
+        <div><h1>IronLog</h1><p>Log workouts, track progress, and pick up where you left off.</p></div>
+      </header>
+      <section class="c welcome-local">
+        <div><h2>Start training</h2><p>Save workouts and measurements on this device. An account is optional.</p></div>
+        <button class="w" onclick="IronLog.enterAsGuest()">Continue on this device</button>
+      </section>
+      ${supportsCloudAuth() ? `<section class="c auth-card" id="landingAuth">
+        <h2>Cloud backup</h2>
+        <p class="mu">Sign in to sync your training across devices.</p>
+        ${renderAuthFields()}
+      </section>` : ''}
+      ${supportsCloudAuth() ? '<a class="welcome-privacy" href="./privacy.html">Privacy policy</a>' : ''}
+    </section>
   `;
 }
 
@@ -416,10 +429,10 @@ function renderOnboardingView() {
   return `
     ${renderHeader()}
     <div class="c c-highlight">
-      <h2>Welcome to IronLog</h2>
-      <p class="mu">Adaptive Push-Pull-Legs training with Golden-era aesthetic targets, muscle recovery tracking, and smart progressive overload.</p>
+      <h2>Set up your training profile</h2>
+      <p class="mu">Your profile helps IronLog suggest starting weights and track your progress.</p>
       
-      <label>Gender</label>
+      <label for="ob_gender">Gender</label>
       <select id="ob_gender">
         <option value="m">Male (Target Golden Ratios)</option>
         <option value="f">Female (Target Golden Ratios)</option>
@@ -428,22 +441,22 @@ function renderOnboardingView() {
 
       <div class="gr">
         <div>
-          <label>Age</label>
+          <label for="ob_age">Age</label>
           <input id="ob_age" type="number" value="26">
         </div>
         <div>
-          <label>Height (cm)</label>
+          <label for="ob_height">Height (cm)</label>
           <input id="ob_height" type="number" value="178">
         </div>
       </div>
 
       <div class="gr">
         <div>
-          <label>Weight (kg)</label>
+          <label for="ob_weight">Weight (kg)</label>
           <input id="ob_weight" type="number" step="0.1" value="75">
         </div>
         <div>
-          <label>Primary Goal</label>
+          <label for="ob_goal">Primary Goal</label>
           <select id="ob_goal">
             <option value="gain">Build Muscle</option>
             <option value="lose">Lose Fat</option>
@@ -452,7 +465,7 @@ function renderOnboardingView() {
         </div>
       </div>
 
-      <label>Experience Level</label>
+      <label for="ob_level">Experience Level</label>
       <select id="ob_level">
         <option value="b">Beginner (&lt; 1 year lifting)</option>
         <option value="i" selected>Intermediate (1–3 years lifting)</option>
@@ -464,7 +477,7 @@ function renderOnboardingView() {
       </div>
 
       <button class="w" style="margin-top:16px" onclick="IronLog.saveOnboarding()">
-        Start Tracking
+        Go to Today
       </button>
     </div>
   `;
@@ -480,8 +493,6 @@ function renderTodayView() {
   const todayStr = getTodayDate();
   const mods = getDailyMods();
   const unit = state.wu;
-  const syncInfo = getSyncStatus();
-  const isLoggedIn = Boolean(syncInfo.user);
 
   let html = renderHeader();
 
@@ -489,13 +500,13 @@ function renderTodayView() {
   if (state.a) {
     const elapsedSecs = Math.floor((Date.now() - state.a.start) / 1000);
     html += `
-      <div class="c c-highlight">
+      <div class="c workout-hero c-highlight">
         <div class="r sb">
           <div>
-            <div class="mu-sm" style="text-transform:uppercase;font-weight:700;color:var(--ac)">● Workout In Progress</div>
+            <div class="workout-kicker">In progress · ${escapeMarkup(state.a.n || todayWorkout?.[0] || 'Workout')}</div>
             <h2 id="activeTimer" style="font-size:32px;letter-spacing:1px">${formatTime(elapsedSecs)}</h2>
           </div>
-          <button onclick="IronLog.checkoutWorkout()" style="background:var(--gn);color:#fff">
+          <button class="finish-workout" onclick="IronLog.checkoutWorkout()">
             Finish Workout
           </button>
         </div>
@@ -503,16 +514,15 @@ function renderTodayView() {
     `;
   } else {
     html += `
-      <div class="c">
+      <div class="c workout-hero">
         <div class="r sb">
           <div>
-            <div class="mu-sm" style="text-transform:uppercase;font-weight:700">Scheduled Today</div>
+            <div class="workout-kicker">Today’s plan</div>
             <h2>${todayWorkout ? todayWorkout[0] : 'Rest Day'}</h2>
           </div>
           ${todayWorkout ? `
             <div style="text-align:right">
-              <button onclick="IronLog.checkinWorkout()">${isLoggedIn ? ICONS.play : '🔒'} Start Workout</button>
-              ${!isLoggedIn ? `<div class="mu-sm" style="font-size:11px;margin-top:3px">Login to check in</div>` : ''}
+              <button onclick="IronLog.checkinWorkout()">${ICONS.play} Start workout</button>
             </div>
           ` : ''}
         </div>
@@ -522,11 +532,11 @@ function renderTodayView() {
 
   // Day selector override
   const currentOverrideVal = state.ov && state.ov.d === todayStr ? state.ov.i : 'auto';
-  html += `
+  if (!state.a) html += `
     <div class="c" style="padding:12px 16px">
       <div class="r sb">
-        <label style="margin:0">Change Workout</label>
-        <select onchange="IronLog.setDayOverride(this.value)" style="width:auto;min-width:180px;padding:6px 10px">
+        <label for="workoutPlan" style="margin:0">Workout plan</label>
+        <select id="workoutPlan" onchange="IronLog.setDayOverride(this.value)" style="width:auto;min-width:180px;padding:6px 10px">
           <option value="auto" ${currentOverrideVal === 'auto' ? 'selected' : ''}>Automatic (by weekday)</option>
           ${WORKOUT_SPLITS.map((s, idx) => `
             <option value="${idx}" ${currentOverrideVal === idx ? 'selected' : ''}>${s[0]}</option>
@@ -540,20 +550,25 @@ function renderTodayView() {
   if (todayWorkout) {
     let exerciseIds = [...todayWorkout[1]];
     // Auto-add hip thrust for female legs A
-    if (state.p.g === 'f' && todayWorkout[0] === 'Legs A' && !exerciseIds.includes('ht')) {
+    if (!state.a?.exerciseIds && state.p.g === 'f' && todayWorkout[0] === 'Legs A' && !exerciseIds.includes('ht')) {
       exerciseIds.push('ht');
     }
     // Add custom additions
-    exerciseIds = exerciseIds.concat(mods.add).filter((id, pos, arr) => !mods.rm.includes(id) && arr.indexOf(id) === pos);
+    exerciseIds = [...new Set([...exerciseIds, ...mods.add, ...(state.a?.sets.map(set => set.ex) || [])])]
+      .filter(id => !mods.rm.includes(id));
 
     const readyExercises = [];
     const recoveringExercises = [];
 
+    const recoveryByMuscle = new Map();
+    const scoreByMuscle = new Map();
     exerciseIds.forEach(id => {
       const ex = allEx[id];
       if (!ex) return;
-      const rec = getMuscleRecovery(ex.primary, state, allEx);
-      if (rec.status === 'red' && !mods.fo.includes(id)) {
+      if (!recoveryByMuscle.has(ex.primary)) recoveryByMuscle.set(ex.primary, getMuscleRecovery(ex.primary, state, allEx));
+      if (!scoreByMuscle.has(ex.primary)) scoreByMuscle.set(ex.primary, getMuscleScore(ex.primary, state) ?? 1);
+      const rec = recoveryByMuscle.get(ex.primary);
+      if (rec.status === 'red' && !mods.fo.includes(id) && !state.a?.sets.some(set => set.ex === id)) {
         recoveringExercises.push(id);
       } else {
         readyExercises.push(id);
@@ -562,8 +577,8 @@ function renderTodayView() {
 
     // Prioritize lagging muscles
     readyExercises.sort((a, b) => {
-      const scoreA = getMuscleScore(allEx[a].primary, state) ?? 1;
-      const scoreB = getMuscleScore(allEx[b].primary, state) ?? 1;
+      const scoreA = scoreByMuscle.get(allEx[a].primary);
+      const scoreB = scoreByMuscle.get(allEx[b].primary);
       return scoreA - scoreB;
     });
 
@@ -578,13 +593,14 @@ function renderTodayView() {
 
       // Suggested weight
       const lastSuggestedKg = loggedSets.length ? loggedSets[loggedSets.length - 1].w : getSuggestedWeight(id, state, allEx);
-      const suggestedDisplayVal = formatWeight(lastSuggestedKg, unit);
+      const suggestedDisplayVal = +(unit === 'lbs' ? lastSuggestedKg * 2.20462 : lastSuggestedKg).toFixed(2);
       const stepVal = unit === 'lbs' ? '5' : '1.25';
+      const suggestedReps = loggedSets.at(-1)?.r ?? 10;
 
       html += `
         <div class="c">
           <div class="r sb">
-            <h3 style="cursor:pointer" onclick="IronLog.showExerciseGuide('${id}')">${ex.name}</h3>
+            <h3>${escapeMarkup(ex.name)}</h3>
             <div class="r">
               <button class="g sm" onclick="IronLog.showExerciseGuide('${id}')">Guide</button>
               <button class="g sm" onclick="IronLog.skipExercise('${id}')" title="Skip this exercise">Skip</button>
@@ -606,41 +622,35 @@ function renderTodayView() {
           <div>
             ${loggedSets.map((s, sIdx) => `
               <span class="ch">
-                <b>${formatWeight(s.w, unit)} ${unit}</b> × ${s.r} reps
-                ${state.a ? `<span class="del-set" onclick="IronLog.deleteSet('${id}', ${sIdx})" title="Remove set">×</span>` : ''}
+                <b>${s.w === 0 ? 'Bodyweight' : `${formatWeight(s.w, unit)} ${unit}`}</b> × ${s.r} reps
+                ${state.a ? `<button class="del-set" onclick="IronLog.deleteSet('${id}', ${sIdx})" aria-label="Remove set ${sIdx + 1}">×</button>` : ''}
               </span>
             `).join('')}
           </div>
 
           <!-- Active Set Logger -->
           ${state.a ? (
-            loggedSets.length < targetSetsCount ? `
-              <div class="r" style="margin-top:12px;align-items:flex-end">
+            `
+              <form class="set-form" onsubmit="event.preventDefault(); IronLog.logSet('${id}')">
                 <div style="flex:1">
-                  <label>Weight (${unit})</label>
+                  <label for="w_${id}">Weight (${unit})</label>
                   <div class="input-stepper">
-                    <button type="button" onclick="IronLog.stepInput('w_${id}', -${stepVal})">-</button>
-                    <input id="w_${id}" type="number" step="${stepVal}" value="${suggestedDisplayVal}">
-                    <button type="button" onclick="IronLog.stepInput('w_${id}', ${stepVal})">+</button>
+                    <button type="button" onclick="IronLog.stepInput('w_${id}', -${stepVal})" aria-label="Decrease weight">−</button>
+                    <input id="w_${id}" type="number" inputmode="decimal" min="0" step="any" value="${suggestedDisplayVal}" required>
+                    <button type="button" onclick="IronLog.stepInput('w_${id}', ${stepVal})" aria-label="Increase weight">+</button>
                   </div>
                 </div>
                 <div style="flex:1">
-                  <label>Reps</label>
+                  <label for="r_${id}">Reps</label>
                   <div class="input-stepper">
-                    <button type="button" onclick="IronLog.stepInput('r_${id}', -1)">-</button>
-                    <input id="r_${id}" type="number" value="10">
-                    <button type="button" onclick="IronLog.stepInput('r_${id}', 1)">+</button>
+                    <button type="button" onclick="IronLog.stepInput('r_${id}', -1)" aria-label="Decrease reps">−</button>
+                    <input id="r_${id}" type="number" inputmode="numeric" min="1" step="1" value="${suggestedReps}" required>
+                    <button type="button" onclick="IronLog.stepInput('r_${id}', 1)" aria-label="Increase reps">+</button>
                   </div>
                 </div>
-                <button onclick="IronLog.logSet('${id}')" style="height:42px">
-                  Log Set
-                </button>
-              </div>
-            ` : `
-              <div class="r sb" style="margin-top:10px;padding-top:6px;border-top:1px dashed var(--bd)">
-                <span class="t t-gn">Completed ✓ (${loggedSets.length}/${targetSetsCount} sets)</span>
-                <button class="g sm" onclick="IronLog.logExtraSet('${id}')">+ Extra Set</button>
-              </div>
+                <button type="submit">${loggedSets.length < targetSetsCount ? 'Log set' : 'Log extra set'}</button>
+              </form>
+              ${loggedSets.length >= targetSetsCount ? '<div class="set-complete">Target sets logged</div>' : ''}
             `
           ) : `
             <div class="mu-sm" style="margin-top:8px">Start workout above to log sets.</div>
@@ -658,10 +668,10 @@ function renderTodayView() {
           <div style="margin-top:8px">
             ${recoveringExercises.map(id => {
               const ex = allEx[id];
-              const rec = getMuscleRecovery(ex.primary, state, allEx);
+              const rec = recoveryByMuscle.get(ex.primary);
               return `
                 <div class="r sb" style="margin:6px 0;padding:6px 0;border-bottom:1px solid var(--bd)">
-                  <span class="mu">${ex.name} (${ex.primary} - ${rec.hours}h ago)</span>
+                  <span class="mu">${escapeMarkup(ex.name)} (${ex.primary}, ${rec.hours}h ago)</span>
                   <button class="g sm" onclick="IronLog.forceExercise('${id}')">Do Anyway</button>
                 </div>
               `;
@@ -678,9 +688,9 @@ function renderTodayView() {
       <div class="c">
         <b>Customize Workout</b>
         <div class="mu-sm">Want to perform another movement? Select any exercise from your library:</div>
-        <select onchange="IronLog.addExerciseToToday(this.value); this.value='';" style="margin-top:8px">
+        <select aria-label="Add an exercise" onchange="IronLog.addExerciseToToday(this.value); this.value='';" style="margin-top:8px">
           <option value="">+ Add Exercise to Today...</option>
-          ${availableToAdd.map(i => `<option value="${i}">${allEx[i].name} (${allEx[i].primary})</option>`).join('')}
+          ${availableToAdd.map(i => `<option value="${i}">${escapeMarkup(allEx[i].name)} (${allEx[i].primary})</option>`).join('')}
         </select>
       </div>
     `;
@@ -698,15 +708,19 @@ function renderWeightView() {
   const unit = state.wu;
   const weights = state.w || [];
   
-  // Calculate 7-day rolling average
-  const rollingAverages = weights.map((entry, idx) => {
-    const window = weights.slice(Math.max(0, idx - 6), idx + 1);
-    const avg = window.reduce((sum, item) => sum + item.w, 0) / window.length;
-    return avg;
-  });
-
   const recentWeights = weights.slice(-30);
-  const recentAverages = rollingAverages.slice(-30);
+  const dayMs = 86400000;
+  const days = weights.map(entry => Date.parse(entry.d));
+  const recentDays = days.slice(-30);
+  let firstInWeek = Math.max(0, weights.length - 36);
+  let sumInWeek = weights.slice(firstInWeek, weights.length - recentWeights.length)
+    .reduce((sum, entry) => sum + entry.w, 0);
+  const recentAverages = recentWeights.map((entry, index) => {
+    const i = weights.length - recentWeights.length + index;
+    sumInWeek += entry.w;
+    while (days[i] - days[firstInWeek] >= 7 * dayMs) sumInWeek -= weights[firstInWeek++].w;
+    return sumInWeek / (i - firstInWeek + 1);
+  });
 
   let html = renderHeader();
   html += renderQuickWeightWidget();
@@ -715,24 +729,24 @@ function renderWeightView() {
     const vals = recentWeights.map(x => unit === 'lbs' ? x.w * 2.20462 : x.w);
     const avgVals = recentAverages.map(x => unit === 'lbs' ? x * 2.20462 : x);
     const allVals = vals.concat(avgVals);
-    const minVal = Math.min(...allVals) - 1.0;
-    const maxVal = Math.max(...allVals) + 1.0;
+    const minVal = Math.min(...allVals);
+    const maxVal = Math.max(...allVals);
+    const chartMin = minVal - 1;
+    const chartMax = maxVal + 1;
 
-    const getX = (idx) => 15 + (idx * 290) / (vals.length - 1);
-    const getY = (val) => 110 - ((val - minVal) / (maxVal - minVal)) * 95;
+    const getX = (idx) => 15 + (recentDays[idx] - recentDays[0]) * 290 / (recentDays.at(-1) - recentDays[0]);
+    const getY = (val) => 110 - ((val - chartMin) / (chartMax - chartMin)) * 95;
     const pointsStr = (arr) => arr.map((y, i) => `${getX(i).toFixed(1)},${getY(y).toFixed(1)}`).join(' ');
 
-    const diff7 = weights.length >= 2 
-      ? (weights[weights.length - 1].w - weights[Math.max(0, weights.length - 8)].w)
-      : 0;
-    const diff7Display = formatWeight(Math.abs(diff7), unit);
-    const sign = diff7 >= 0 ? '+' : '-';
+    const weekAgo = [...weights].reverse().find(entry => Date.parse(entry.d) <= days.at(-1) - 7 * dayMs);
+    const weekChange = weekAgo ? weights.at(-1).w - weekAgo.w : null;
+    const diff7Display = weekChange === null ? '—' : `${weekChange > 0 ? '+' : ''}${formatWeight(weekChange, unit)} ${unit}`;
 
     html += `
       <div class="c">
         <h3>Weight Trend (Past ${vals.length} Entries)</h3>
         <div style="margin:12px 0">
-          <svg viewBox="0 0 320 120" style="width:100%;height:auto;overflow:visible">
+          <svg viewBox="0 0 320 120" role="img" aria-label="Weight and seven-day average from ${recentWeights[0].d} to ${recentWeights.at(-1).d}" style="width:100%;height:auto;overflow:visible">
             <!-- Grid lines -->
             <line x1="15" y1="15" x2="305" y2="15" stroke="var(--bd)" stroke-dasharray="2 2"/>
             <line x1="15" y1="62" x2="305" y2="62" stroke="var(--bd)" stroke-dasharray="2 2"/>
@@ -748,7 +762,7 @@ function renderWeightView() {
         </div>
         <div class="r sb mu-sm">
           <span>Min: ${minVal.toFixed(1)} ${unit}</span>
-          <span style="color:var(--ac)">● Orange: 7-day average</span>
+          <span>Solid line = 7-day average</span>
           <span>Max: ${maxVal.toFixed(1)} ${unit}</span>
         </div>
       </div>
@@ -760,8 +774,8 @@ function renderWeightView() {
             <h2>${formatWeight(getLatestWeight(), unit)} ${unit}</h2>
           </div>
           <div>
-            <div class="mu-sm">Past 7 Entries Trend</div>
-            <h2 style="color:${diff7 > 0 ? 'var(--yl)' : 'var(--gn)'}">${sign}${diff7Display} ${unit}</h2>
+            <div class="mu-sm">Change from last week</div>
+            <h2>${diff7Display}</h2>
           </div>
         </div>
       </div>
@@ -814,7 +828,7 @@ function renderBodyView() {
   const state = getState();
   const unit = state.u;
   const lastEntry = state.m.length ? state.m[state.m.length - 1] : null;
-  const daysSinceLast = lastEntry ? (Date.now() - new Date(lastEntry.d)) / (86400 * 1000) : 999;
+  const daysSinceLast = lastEntry ? (Date.parse(getTodayDate()) - Date.parse(lastEntry.d)) / 86400000 : 999;
   const isDue = !lastEntry || daysSinceLast >= 28;
 
   let html = renderHeader();
@@ -840,7 +854,7 @@ function renderBodyView() {
       <div class="gr" style="margin-top:12px">
         ${MEASUREMENT_KEYS.map(k => `
           <div>
-            <label>${k} (${unit})</label>
+            <label for="bm_${k}">${k} (${unit})</label>
             <input id="bm_${k}" type="number" step="0.1" 
                    value="${lastEntry && lastEntry.v[k] ? formatLength(lastEntry.v[k], unit) : ''}" 
                    placeholder="0.0">
@@ -905,11 +919,11 @@ function renderBodyView() {
           else if (score >= 1.02) statusText = 'At Target (2 sets maintenance)';
 
           return `
-            <div class="rw" style="margin-top:10px;cursor:pointer" onclick="this.classList.toggle('o')">
-              <div class="r sb">
+            <details class="rw" style="margin-top:10px">
+              <summary class="r sb">
                 <span style="text-transform:capitalize;font-weight:600">${m}</span>
                 <span class="mu-sm">${pct}% · ${statusText}</span>
-              </div>
+              </summary>
               <div class="bar">
                 <i style="width:${Math.min(100, pct)}%;background:${barColor}"></i>
               </div>
@@ -921,7 +935,7 @@ function renderBodyView() {
                 &bull; 93–102%: 3 sets (optimal)<br>
                 &bull; &ge;102%: 2 sets (maintenance)
               </div>
-            </div>
+            </details>
           `;
         }).join('')}
       </div>
@@ -939,9 +953,10 @@ function renderProgressView() {
   const sessions = state.s || [];
   const currentMonthStr = getTodayDate().slice(0, 7);
   const thisMonthSessions = sessions.filter(s => s.d.slice(0, 7) === currentMonthStr);
-  const avgDurationMin = thisMonthSessions.length 
-    ? Math.round(thisMonthSessions.reduce((acc, s) => acc + (s.end - s.start) / 60000, 0) / thisMonthSessions.length)
-    : 0;
+  const timedSessions = thisMonthSessions.filter(s => s.start && s.end >= s.start);
+  const avgDurationMin = timedSessions.length
+    ? Math.round(timedSessions.reduce((acc, s) => acc + (s.end - s.start) / 60000, 0) / timedSessions.length)
+    : null;
 
   let html = renderHeader();
 
@@ -951,11 +966,11 @@ function renderProgressView() {
       <div class="gr">
         <div>
           <div class="mu-sm">Sessions This Month</div>
-          <h2>${thisMonthSessions.length} / 24</h2>
+          <h2>${thisMonthSessions.length}</h2>
         </div>
         <div>
           <div class="mu-sm">Avg Workout Time</div>
-          <h2>${avgDurationMin} min</h2>
+          <h2>${avgDurationMin == null ? '—' : avgDurationMin + ' min'}</h2>
         </div>
       </div>
     </div>
@@ -966,7 +981,7 @@ function renderProgressView() {
     <div class="c">
       <div class="r sb">
         <h3>Muscle Recovery Map</h3>
-        <button class="g sm" onclick="IronLog.rotateBodyView()">Rotate ${bodyView === 'f' ? 'Back' : 'Front'} ↻</button>
+        <button class="g sm" id="rotateBodyButton" onclick="IronLog.rotateBodyView()">Show ${bodyView === 'f' ? 'back' : 'front'}</button>
       </div>
 
       <div id="bodyFigureContainer" 
@@ -977,7 +992,7 @@ function renderProgressView() {
       </div>
 
       <div class="r" style="justify-content:center;gap:12px;margin:8px 0">
-        <span class="mu-sm">${bodyView === 'f' ? '● Front View' : '● Back View'} (Swipe or Tap Rotate)</span>
+        <span class="mu-sm" id="bodyViewLabel">${bodyView === 'f' ? 'Front view' : 'Back view'}</span>
       </div>
 
       <!-- Recovery Status Pills -->
@@ -1011,15 +1026,15 @@ function renderProgressView() {
       <div class="c">
         <h3>1-Month Growth Forecast</h3>
         <div class="mu-sm" style="margin-bottom:8px">
-          Calculated on ${state.pr.d} based on training frequency, goal (${state.p.o}), and golden proportion gaps:
+          Based on your measurements from ${escapeMarkup(state.pr.d)} and your current goal:
         </div>
         <table>
           <tr>
             <th>Measurement</th>
             <th>Current → Projected</th>
           </tr>
-          ${MEASUREMENT_KEYS.map(k => {
-            const currentVal = lastM[k] || 0;
+          ${MEASUREMENT_KEYS.filter(k => lastM[k] && state.pr.e[k]).map(k => {
+            const currentVal = lastM[k];
             const projectedVal = state.pr.e[k] || currentVal;
             const diff = +(projectedVal - currentVal).toFixed(2);
             const diffSign = diff >= 0 ? '+' : '';
@@ -1077,25 +1092,25 @@ function renderProgressView() {
     <div class="c">
       <h3>Workout History</h3>
       ${sessions.length > 0 ? (
-        sessions.slice(-8).reverse().map((session, sIdx) => {
-          const duration = Math.round((session.end - session.start) / 60000);
+        sessions.slice(-8).reverse().map(session => {
+          const duration = session.start && session.end >= session.start ? Math.round((session.end - session.start) / 60000) : null;
           return `
             <div style="padding:8px 0;border-bottom:1px solid var(--bd)">
               <div class="r sb">
-                <b>${session.d} · ${session.n}</b>
-                <span class="mu-sm">${duration} min · ${session.sets.length} sets</span>
+                <b>${session.d} · ${escapeMarkup(session.n)}</b>
+                <span class="mu-sm">${duration == null ? '' : duration + ' min · '}${session.sets.length} sets</span>
               </div>
               <div class="mu-sm" style="margin-top:4px">
                 ${session.sets.map(s => {
                   const ex = getAllExercises()[s.ex];
-                  return `${ex ? ex.name : s.ex} (${formatWeight(s.w, state.wu)}${state.wu}×${s.r})`;
+                  return `${escapeMarkup(ex ? ex.name : s.ex)} (${formatWeight(s.w, state.wu)}${state.wu}×${s.r})`;
                 }).slice(0, 4).join(', ')}${session.sets.length > 4 ? '...' : ''}
               </div>
             </div>
           `;
         }).join('')
       ) : `
-        <div class="mu-sm" style="margin-top:8px">No completed workouts recorded yet. Check in on the Today tab!</div>
+        <div class="mu-sm" style="margin-top:8px">Your completed workouts will appear here.</div>
       `}
     </div>
   `;
@@ -1107,65 +1122,42 @@ function renderProgressView() {
  * VIEW: Exercise Library Browser
  */
 function renderExercisesView() {
-  const allEx = getAllExercises();
-  let html = renderHeader();
-
-  const muscleFilters = ['all', ...MUSCLE_GROUPS];
-
-  html += `
+  return `
+    ${renderHeader()}
     <div class="c">
       <div class="r sb">
-        <h2>Exercise Library</h2>
-        <button class="g sm" onclick="IronLog.showAddCustomExerciseModal()">+ Custom</button>
+        <h2>Exercise library</h2>
+        <button class="g sm" onclick="IronLog.showAddCustomExerciseModal()">Add exercise</button>
       </div>
-
-      <div style="margin:10px 0">
-        <input type="text" placeholder="Search exercises..." value="${exerciseSearchQuery}"
-               oninput="IronLog.onSearchExercise(this.value)">
-      </div>
-
-      <div style="display:flex;overflow-x:auto;gap:6px;padding-bottom:6px">
-        ${muscleFilters.map(m => `
-          <button class="${exerciseFilterMuscle === m ? '' : 'g'} sm" 
-                  style="white-space:nowrap;text-transform:capitalize"
-                  onclick="IronLog.setExerciseFilter('${m}')">
-            ${m}
-          </button>
+      <label for="exerciseSearch">Search by name or muscle</label>
+      <input type="search" id="exerciseSearch" placeholder="Search exercises" value="${escapeMarkup(exerciseSearchQuery)}"
+             oninput="IronLog.onSearchExercise(this.value)">
+      <div class="exercise-filters">
+        ${['all', ...MUSCLE_GROUPS].map(m => `
+          <button class="${exerciseFilterMuscle === m ? '' : 'g'} sm" data-muscle="${m}"
+                  aria-pressed="${exerciseFilterMuscle === m}" onclick="IronLog.setExerciseFilter('${m}')">${m}</button>
         `).join('')}
       </div>
     </div>
+    <div id="exerciseResults">${renderExerciseResults()}</div>
   `;
+}
 
-  const filteredKeys = Object.keys(allEx).filter(id => {
-    const ex = allEx[id];
-    const matchesSearch = ex.name.toLowerCase().includes(exerciseSearchQuery.toLowerCase()) ||
-                          ex.primary.toLowerCase().includes(exerciseSearchQuery.toLowerCase());
-    const matchesMuscle = exerciseFilterMuscle === 'all' || ex.primary === exerciseFilterMuscle || ex.secondary.includes(exerciseFilterMuscle);
-    return matchesSearch && matchesMuscle;
+function renderExerciseResults() {
+  const query = exerciseSearchQuery.trim().toLowerCase();
+  const matches = Object.entries(getAllExercises()).filter(([, ex]) => {
+    const muscles = [ex.primary, ...ex.secondary];
+    return (ex.name.toLowerCase().includes(query) || muscles.some(m => m.includes(query))) &&
+      (exerciseFilterMuscle === 'all' || muscles.includes(exerciseFilterMuscle));
   });
-
-  filteredKeys.sort((a, b) => (allEx[a]?.name || '').localeCompare(allEx[b]?.name || ''));
-
-  html += `
-    <div style="margin-top:10px">
-      ${filteredKeys.map(id => {
-        const ex = allEx[id];
-        return `
-          <div class="ex-card" onclick="IronLog.showExerciseGuide('${id}')">
-            <div class="r sb">
-              <b>${ex.name}</b>
-              <span class="t">${ex.primary}</span>
-            </div>
-            <div class="mu-sm" style="margin-top:4px">
-              ${ex.steps ? ex.steps[0] : ''}
-            </div>
-          </div>
-        `;
-      }).join('')}
-    </div>
-  `;
-
-  return html;
+  matches.sort(([, a], [, b]) => a.name.localeCompare(b.name));
+  if (!matches.length) return '<p class="c mu" role="status">No exercises match your search.</p>';
+  return matches.map(([id, ex]) => `
+    <button class="ex-card" type="button" onclick="IronLog.showExerciseGuide('${id}')">
+      <span class="r sb"><b>${escapeMarkup(ex.name)}</b><span class="t">${ex.primary}</span></span>
+      ${ex.steps[0] ? `<span class="mu-sm">${escapeMarkup(ex.steps[0])}</span>` : ''}
+    </button>
+  `).join('');
 }
 
 /**
@@ -1174,18 +1166,19 @@ function renderExercisesView() {
 function renderSettingsView() {
   const state = getState();
   const syncInfo = getSyncStatus();
-  const supabaseConfig = getSupabaseConfig();
+  const status = syncPresentation();
+  const ai = getAiConfig();
   let html = renderHeader();
 
   html += `
     <div class="c">
-      <h2>App Settings & Profile</h2>
+      <h2>Preferences</h2>
 
       <label>Display Theme</label>
       <select onchange="IronLog.updateSetting('theme', this.value)">
-        <option value="dark" ${state.theme === 'dark' ? 'selected' : ''}>Dark Athletic</option>
-        <option value="light" ${state.theme === 'light' ? 'selected' : ''}>Clean Light</option>
-        <option value="system" ${state.theme === 'system' ? 'selected' : ''}>System Default</option>
+        <option value="dark" ${state.theme === 'dark' ? 'selected' : ''}>Dark</option>
+        <option value="light" ${state.theme === 'light' ? 'selected' : ''}>Light</option>
+        <option value="system" ${state.theme === 'system' ? 'selected' : ''}>Match device</option>
       </select>
 
       <div class="gr">
@@ -1208,7 +1201,7 @@ function renderSettingsView() {
       <div class="gr">
         <div>
           <label>Rest Timer (sec)</label>
-          <input type="number" step="15" value="${state.restTimerDuration || 90}"
+          <input type="number" min="5" max="900" step="1" value="${state.restTimerDuration}"
                  onchange="IronLog.updateSetting('restTimerDuration', +this.value)">
         </div>
         <div>
@@ -1221,35 +1214,33 @@ function renderSettingsView() {
       </div>
     </div>
 
-    <!-- Cloud Account & Cross-Device Sync -->
-    <div class="c">
+    ${supportsCloudAuth() ? `<div class="c">
       <div class="r sb">
-        <h3>Cloud Sync & Account</h3>
-        <button class="sync-pill" onclick="IronLog.openAuthModal()">
-          <span class="sync-dot ${syncInfo.user ? 'synced' : 'guest'}"></span>
-          <span>${syncInfo.user ? (syncInfo.user.email ? syncInfo.user.email.split('@')[0] : 'Synced') : 'Sync / Log In'}</span>
+        <h3>Cloud backup</h3>
+        <button class="sync-pill" data-sync-button title="${status.description}" onclick="IronLog.openAuthModal()">
+          <span class="sync-dot ${status.dot}"></span><span>${status.label}</span>
         </button>
       </div>
-      <p class="mu-sm">Log in with Email or Google to automatically sync workouts, body measurements, and custom routines across all your browsers and devices.</p>
-
+      <p class="mu-sm" data-sync-description>${status.description}</p>
       ${syncInfo.user ? `
-        <div style="background:var(--bg);padding:12px;border-radius:var(--radius-sm);margin:10px 0">
-          <div>Signed in as: <b>${syncInfo.user.email}</b></div>
-          <div class="mu-sm" style="margin-top:4px">Status: ${syncInfo.status === SYNC_STATUS.SYNCED ? 'All changes saved to cloud' : syncInfo.status}</div>
-          ${syncInfo.lastSynced ? `<div class="mu-sm">Last Synced: ${new Date(syncInfo.lastSynced).toLocaleTimeString()}</div>` : ''}
+        <p class="mu">Signed in as <b>${escapeMarkup(syncInfo.user.email)}</b></p>
+        <div class="r">
+          <button class="g" onclick="IronLog.handleManualSync()">${ICONS.sync} Sync now</button>
+          <button class="g danger-outline" onclick="IronLog.handleSignOut()">Sign out</button>
         </div>
-        <div class="r" style="gap:8px;margin-top:10px">
-          <button class="g" onclick="IronLog.handleManualSync()">${ICONS.sync} Sync Now</button>
-          <button class="g danger-outline" onclick="IronLog.handleSignOut()">Log Out</button>
-        </div>
-      ` : `
-        <div style="margin-top:10px">
-          <button class="g" style="width:100%" onclick="IronLog.openAuthModal('signin')">
-            ${ICONS.user} Sign In or Create Account
-          </button>
-        </div>
-      `}
+      ` : `<button class="g" onclick="IronLog.openAuthModal()">Sign in or create an account</button>
+        ${getLocalAccount() ? '<button class="g" onclick="IronLog.handleSignOut()">Close local account</button>' : ''}`}
+    </div>` : ''}
 
+    <div class="c">
+      <h3>Training data</h3>
+      <p class="mu-sm">Download a backup, restore from an IronLog backup, or export your workout history.</p>
+      <div class="data-actions">
+        <button class="g" onclick="IronLog.exportBackup()">Download backup</button>
+        <button class="g" onclick="IronLog.triggerImport()">Restore backup</button>
+        <button class="g" onclick="IronLog.exportCsv()">Export workouts (CSV)</button>
+      </div>
+      <input type="file" id="importFileInput" accept=".json,application/json" onchange="IronLog.handleFileImport(event)" hidden>
     </div>
 
     <!-- Profile Editor Card -->
@@ -1258,7 +1249,7 @@ function renderSettingsView() {
         <h3>Edit Profile</h3>
         <div class="gr">
           <div>
-            <label>Gender</label>
+            <label for="ed_gender">Gender</label>
             <select id="ed_gender">
               <option value="m" ${state.p.g === 'm' ? 'selected' : ''}>Male</option>
               <option value="f" ${state.p.g === 'f' ? 'selected' : ''}>Female</option>
@@ -1266,33 +1257,33 @@ function renderSettingsView() {
             </select>
           </div>
           <div>
-            <label>Age</label>
-            <input id="ed_age" type="number" value="${state.p.a}">
+            <label for="ed_age">Age</label>
+            <input id="ed_age" type="number" value="${escapeMarkup(state.p.a)}">
           </div>
         </div>
 
         <div class="gr">
           <div>
-            <label>Height (cm)</label>
-            <input id="ed_height" type="number" value="${state.p.h}">
+            <label for="ed_height">Height (cm)</label>
+            <input id="ed_height" type="number" value="${escapeMarkup(state.p.h)}">
           </div>
           <div>
-            <label>Weight (kg)</label>
-            <input id="ed_weight" type="number" step="0.1" value="${state.p.w}">
+            <label for="ed_weight">Weight (kg)</label>
+            <input id="ed_weight" type="number" step="0.1" value="${escapeMarkup(state.p.w)}">
           </div>
         </div>
 
         <div class="gr">
           <div>
-            <label>Primary Goal</label>
+            <label for="ed_goal">Primary Goal</label>
             <select id="ed_goal">
               <option value="gain" ${state.p.o === 'gain' ? 'selected' : ''}>Build Muscle</option>
               <option value="lose" ${state.p.o === 'lose' ? 'selected' : ''}>Lose Fat</option>
-              <option value="both" ${state.p.o === 'both' ? 'selected' : ''}>Recomposition</option>
+              <option value="both" ${['both', 'maintain'].includes(state.p.o) ? 'selected' : ''}>Recomposition</option>
             </select>
           </div>
           <div>
-            <label>Experience</label>
+            <label for="ed_level">Experience</label>
             <select id="ed_level">
               <option value="b" ${state.p.l === 'b' ? 'selected' : ''}>Beginner</option>
               <option value="i" ${state.p.l === 'i' ? 'selected' : ''}>Intermediate</option>
@@ -1307,31 +1298,13 @@ function renderSettingsView() {
       </div>
     ` : ''}
 
-    <!-- IronLog Assistant & Knowledge Cache Card -->
     <div class="c">
-      <h3>IronLog AI Coach (RAG & Semantic Cache)</h3>
-      <p class="mu-sm">Retrieval-Augmented Assistant grounded in your IronLog training logs and exercise database, strictly scoped to gym training.</p>
-      
-      <div style="background:var(--bg);padding:12px;border-radius:var(--radius-sm);margin:10px 0">
-        <div class="r sb" style="align-items:center">
-          <div>
-            <div>AI Provider: <b>${getAiConfig().apiKey ? getAiConfig().provider.toUpperCase() + ' (' + (getAiConfig().model || 'active') + ')' : 'Local RAG (Offline)'}</b></div>
-            <div class="mu-sm" style="margin-top:3px">Status: ${getAiConfig().apiKey ? 'Connected to Cloud LLM' : 'Grounded in Local Knowledge Chunks'}</div>
-          </div>
-          <button class="sm" onclick="IronLog.openAiSettings()">${isAdminSession() ? 'Configure AI (Admin)' : 'Configure AI 🔒'}</button>
-        </div>
-      </div>
-
-      <div style="background:var(--bg);padding:12px;border-radius:var(--radius-sm);margin:10px 0;display:flex;justify-content:space-between;align-items:center">
-        <div>
-          <div>Cached Questions: <b>${getChatCacheStats().totalEntries}</b></div>
-          <div class="mu-sm">Total Cache Hits: <b>${getChatCacheStats().totalHits}</b></div>
-        </div>
-        <button class="sm" onclick="IronLog.toggleChat()">Open Chat</button>
-      </div>
-
-      <div class="r" style="gap:8px">
-        <button class="g" style="flex:1" onclick="IronLog.handleClearChatCache()">Clear Cache</button>
+      <h3>Training assistant</h3>
+      <p class="mu-sm">${ai.apiKey ? 'Cloud AI configured for this device.' : 'Ask about your routine or browse training guidance offline.'}</p>
+      <div class="data-actions">
+        <button class="g" onclick="IronLog.toggleChat()">Open assistant</button>
+        <button class="g" onclick="IronLog.openAiSettings()">Assistant settings</button>
+        <button class="g" onclick="IronLog.handleClearChatCache()">Clear answer cache</button>
       </div>
     </div>
 
@@ -1440,7 +1413,8 @@ export function renderApp() {
   if (!appContainer) return;
 
   const syncInfo = getSyncStatus();
-  const hasGuestPass = sessionStorage.getItem('il_guest_pass') === 'true';
+  const hasGuestPass = Boolean(state.p || getLocalAccount()) || sessionStorage.getItem('il_guest_pass') === 'true';
+  document.body.classList.toggle('show-training-assistant', Boolean(state.p));
 
   // 1. Initial website open: show Auth Landing view if not logged in and hasn't chosen guest pass
   if (!syncInfo.user && !hasGuestPass) {
@@ -1471,7 +1445,16 @@ export function renderApp() {
   };
 
   const renderer = viewRenderers[currentTab] || renderTodayView;
+  const workoutStart = state.a?.start;
+  const drafts = currentTab === 'today' && workoutStart && workoutStart === lastRenderedWorkout
+    ? [...appContainer.querySelectorAll('.set-form input')].filter(input => input.value !== input.defaultValue)
+    : [];
   appContainer.innerHTML = renderer() + renderRestTimerBar();
+  for (const draft of drafts) {
+    const input = $(draft.id);
+    if (input) input.value = draft.value;
+  }
+  lastRenderedWorkout = currentTab === 'today' ? workoutStart : undefined;
 }
 
 /**
@@ -1488,6 +1471,14 @@ function setupTimerInterval() {
   }, 1000);
 }
 
+function validProfileNumbers(age, height, weight) {
+  if (Number.isInteger(age) && age >= 1 && age <= 120 &&
+      Number.isFinite(height) && height > 0 && height <= 300 &&
+      Number.isFinite(weight) && weight > 0 && weight <= 700) return true;
+  showToast('Enter a valid age, height in centimeters, and weight in kilograms.');
+  return false;
+}
+
 // Global actions namespace
 window.IronLog = {
   toggleChat() {
@@ -1502,10 +1493,6 @@ window.IronLog = {
     return getSyncStatus().user;
   },
 
-  isAdmin() {
-    return isAdminSession();
-  },
-
   handleClearChatCache() {
     clearChatCache();
     showToast('Assistant cache cleared.');
@@ -1513,6 +1500,7 @@ window.IronLog = {
   },
 
   setTab(tabId) {
+    if (!tabs.includes(tabId)) return;
     currentTab = tabId;
     renderApp();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1529,6 +1517,11 @@ window.IronLog = {
 
   updateSetting(key, val) {
     const state = getState();
+    if (key === 'restTimerDuration' && (!Number.isInteger(val) || val < 5 || val > 900)) {
+      showToast('Choose a rest time between 5 and 900 seconds.');
+      renderApp();
+      return;
+    }
     state[key] = val;
     saveState();
     if (key === 'theme') applyTheme();
@@ -1559,29 +1552,26 @@ window.IronLog = {
     const o = $('ob_goal').value;
     const l = $('ob_level').value;
 
-    if (!a || !h || !w) {
-      return showToast('Please enter your age, height, and weight.');
-    }
+    if (!validProfileNumbers(a, h, w)) return;
 
     const state = getState();
     state.p = { g, a, h, w, o, l, pri: [] };
-    state.w = [{ d: getTodayDate(), w }];
-    saveState();
-    currentTab = 'body';
+    if (!state.w.length) state.w = [{ d: getTodayDate(), w }];
+    if (!saveLocalChanges()) return;
     renderApp();
-    showToast('Profile created! Now enter your initial measurements.');
+    showToast('Your profile is ready.');
   },
 
   saveProfileEdit() {
+    const age = Number($('ed_age').value);
+    const height = Number($('ed_height').value);
+    const weight = Number($('ed_weight').value);
+    if (!validProfileNumbers(age, height, weight)) return;
     const state = getState();
-    state.p.g = $('ed_gender').value;
-    state.p.a = +$('ed_age').value;
-    state.p.h = +$('ed_height').value;
-    state.p.w = +$('ed_weight').value;
-    state.p.o = $('ed_goal').value;
-    state.p.l = $('ed_level').value;
-    saveState();
-    showToast('Profile saved successfully.');
+    Object.assign(state.p, { g: $('ed_gender').value, a: age, h: height, w: weight, o: $('ed_goal').value, l: $('ed_level').value });
+    updateProjection();
+    if (!saveLocalChanges()) return;
+    showToast('Profile saved.');
     renderApp();
   },
 
@@ -1593,14 +1583,11 @@ window.IronLog = {
     if (!parsedKg) return showToast('Please enter a valid weight.');
 
     const todayStr = getTodayDate();
-    const lastEntry = state.w[state.w.length - 1];
-    if (lastEntry && lastEntry.d === todayStr) {
-      lastEntry.w = parsedKg;
-    } else {
-      state.w.push({ d: todayStr, w: parsedKg });
-    }
-
-    saveState();
+    state.w = state.w.filter(entry => entry.d !== todayStr);
+    state.w.push({ d: todayStr, w: parsedKg });
+    state.w.sort((a, b) => a.d.localeCompare(b.d));
+    updateProjection();
+    if (!saveLocalChanges()) return;
     showToast('Weight recorded.');
     renderApp();
   },
@@ -1608,54 +1595,58 @@ window.IronLog = {
   deleteWeightEntry(dateStr) {
     const state = getState();
     state.w = state.w.filter(e => e.d !== dateStr);
-    saveState();
+    updateProjection();
+    if (!saveLocalChanges()) return;
     showToast('Weight entry removed.');
     renderApp();
   },
 
   checkinWorkout() {
-    const syncInfo = getSyncStatus();
-    if (!syncInfo.user) {
-      showToast('Account required to check in and record workouts.');
-      IronLog.openAuthModal('signin', { requiredForCheckin: true });
-      return;
-    }
-
     const state = getState();
-    state.a = { start: Date.now(), sets: [] };
-    saveState();
+    const workout = getTodayWorkout();
+    if (state.a || !workout) return;
+    const [name, exerciseIds] = workout;
+    const ids = [...exerciseIds];
+    if (state.p.g === 'f' && name === 'Legs A' && !ids.includes('ht')) ids.push('ht');
+    state.a = { d: getTodayDate(), n: name, start: Date.now(), exerciseIds: ids, sets: [] };
+    if (!saveLocalChanges()) { state.a = null; return; }
     triggerHaptic([100]);
     renderApp();
-    showToast('Workout started! Have a great session.');
   },
 
   checkoutWorkout() {
     const state = getState();
     if (!state.a) return;
 
-    const todayWorkout = getTodayWorkout();
-    const workoutName = todayWorkout ? todayWorkout[0] : 'Extra Session';
-
-    state.s.push({
-      d: getTodayDate(),
-      n: workoutName,
-      start: state.a.start,
+    const active = state.a;
+    const hasSets = active.sets.length > 0;
+    if (!hasSets && !confirm('End this workout without logging any sets?')) return;
+    if (hasSets) state.s.push({
+      d: active.d || getTodayDate(new Date(active.start)),
+      n: active.n || getTodayWorkout()?.[0] || 'Workout',
+      start: active.start,
       end: Date.now(),
-      sets: state.a.sets
+      sets: active.sets
     });
 
     state.a = null;
+    if (!saveLocalChanges()) {
+      state.a = active;
+      if (hasSets) state.s.pop();
+      return;
+    }
     stopRestTimer();
-    saveState();
     triggerHaptic([150, 100, 250]);
     renderApp();
-    showToast('Workout completed and saved!');
+    showToast(hasSets ? 'Workout saved.' : 'Workout ended.');
   },
 
   setDayOverride(val) {
     const state = getState();
     const todayStr = getTodayDate();
-    state.ov = val === 'auto' ? null : { d: todayStr, i: +val };
+    const index = Number(val);
+    if (state.a || (val !== 'auto' && !(index === -1 || WORKOUT_SPLITS[index]))) return;
+    state.ov = val === 'auto' ? null : { d: todayStr, i: index };
     state.x = null; // reset daily mods on schedule switch
     saveState();
     renderApp();
@@ -1677,7 +1668,7 @@ window.IronLog = {
   },
 
   addExerciseToToday(id) {
-    if (!id) return;
+    if (!id || !Object.hasOwn(getAllExercises(), id)) return;
     const mods = getDailyMods();
     mods.add.push(id);
     mods.rm = mods.rm.filter(x => x !== id);
@@ -1694,15 +1685,17 @@ window.IronLog = {
     const rInput = $('r_' + exId);
     if (!wInput || !rInput) return;
 
-    const wVal = parseWeightInput(wInput.value, state.wu);
-    const rVal = parseInt(rInput.value, 10);
+    const wVal = parseWeightInput(wInput.value, state.wu, true);
+    const rVal = Number(rInput.value);
 
-    if (wVal == null || isNaN(rVal) || rVal <= 0) {
+    if (wVal == null || !Number.isInteger(rVal) || rVal <= 0) {
       return showToast('Please enter valid weight and reps.');
     }
 
     state.a.sets.push({ ex: exId, w: wVal, r: rVal });
-    saveState();
+    if (!saveLocalChanges()) { state.a.sets.pop(); return; }
+    wInput.defaultValue = wInput.value;
+    rInput.defaultValue = rInput.value;
     triggerHaptic([80]);
 
     // Kick off rest timer
@@ -1713,31 +1706,18 @@ window.IronLog = {
         const displayEl = $('restTimerDisplay');
         if (displayEl) displayEl.textContent = formatTime(remaining);
       },
-      () => {
-        renderApp();
-      }
+      () => document.querySelector('.rest-timer-bar')?.remove()
     );
 
     renderApp();
-    showToast(`Set logged: ${formatWeight(wVal, state.wu)} ${state.wu} × ${rVal} reps`);
-  },
-
-  logExtraSet(exId) {
-    const state = getState();
-    const allEx = getAllExercises();
-    const logged = state.a.sets.filter(s => s.ex === exId);
-    const last = logged.length ? logged[logged.length - 1] : { w: getSuggestedWeight(exId, state, allEx), r: 10 };
-
-    state.a.sets.push({ ex: exId, w: last.w, r: last.r });
-    saveState();
-    renderApp();
-    showToast('Extra set logged.');
+    showToast(`Set logged: ${wVal === 0 ? 'Bodyweight' : `${formatWeight(wVal, state.wu)} ${state.wu}`} × ${rVal} reps`);
   },
 
   deleteSet(exId, setIdx) {
     const state = getState();
     if (!state.a) return;
     let matchCount = 0;
+    const previous = state.a.sets;
     state.a.sets = state.a.sets.filter(s => {
       if (s.ex === exId) {
         if (matchCount === setIdx) {
@@ -1748,7 +1728,7 @@ window.IronLog = {
       }
       return true;
     });
-    saveState();
+    if (!saveLocalChanges()) { state.a.sets = previous; return; }
     renderApp();
     showToast('Set removed.');
   },
@@ -1762,7 +1742,10 @@ window.IronLog = {
   toggleRestPause() {
     const isPaused = togglePauseRestTimer();
     const btn = $('restPauseBtn');
-    if (btn) btn.innerHTML = isPaused ? ICONS.play : ICONS.pause;
+    if (btn) {
+      btn.innerHTML = isPaused ? ICONS.play : ICONS.pause;
+      btn.setAttribute('aria-label', isPaused ? 'Resume rest timer' : 'Pause rest timer');
+    }
   },
 
   dismissRest() {
@@ -1787,7 +1770,8 @@ window.IronLog = {
       return showToast('Please enter all measurements before saving.');
     }
 
-    if (state.pr) {
+    const today = getTodayDate();
+    if (state.pr && Date.parse(today) - Date.parse(state.pr.d) >= 28 * 86400000) {
       state.c = {
         pred: state.pr.e,
         act: values,
@@ -1797,9 +1781,11 @@ window.IronLog = {
       };
     }
 
-    state.m.push({ d: getTodayDate(), v: values });
-    updateProjection();
-    saveState();
+    state.m = state.m.filter(entry => entry.d !== today);
+    state.m.push({ d: today, v: values });
+    state.m.sort((a, b) => a.d.localeCompare(b.d));
+    updateProjection({ renewDate: true });
+    if (!saveLocalChanges()) return;
     showToast('Measurements saved! Target plans and projections updated.');
     IronLog.setTab('progress');
   },
@@ -1849,7 +1835,7 @@ window.IronLog = {
     const repRange = state.p?.g === 'f' ? '8–15' : '6–12';
 
     const content = `
-      <h2>${ex.name}</h2>
+      <h2>${escapeMarkup(ex.name)}</h2>
       <div class="r" style="margin:8px 0">
         <span class="t t-ac">Primary: ${ex.primary}</span>
         ${ex.secondary.length ? `<span class="t">Secondary: ${ex.secondary.join(', ')}</span>` : ''}
@@ -1857,11 +1843,11 @@ window.IronLog = {
 
       <h3 style="margin-top:14px">Execution Steps</h3>
       <ol style="padding-left:20px;line-height:1.6">
-        ${ex.steps.map(s => `<li>${s}</li>`).join('')}
+        ${ex.steps.map(s => `<li>${escapeMarkup(s)}</li>`).join('')}
       </ol>
 
       <h3 style="margin-top:14px;color:var(--rd)">Common Mistakes to Avoid</h3>
-      <p class="mu" style="color:var(--rd)">${ex.mistakes}</p>
+      <p class="mu" style="color:var(--rd)">${escapeMarkup(ex.mistakes)}</p>
 
       <div class="mu-sm" style="margin-top:12px;padding:10px;background:var(--bg);border-radius:6px">
         <b>Target Reps:</b> ${repRange} controlled repetitions. Pick a weight where the last 1–2 reps are challenging while maintaining clean form.
@@ -1875,22 +1861,22 @@ window.IronLog = {
   showAddCustomExerciseModal() {
     const content = `
       <h2>Add Custom Exercise</h2>
-      <label>Exercise Name</label>
+      <label for="ce_name">Exercise Name</label>
       <input id="ce_name" placeholder="e.g. Incline Cable Flye">
 
-      <label>Primary Muscle Target</label>
+      <label for="ce_primary">Primary Muscle Target</label>
       <select id="ce_primary">
         ${MUSCLE_GROUPS.map(m => `<option value="${m}">${m}</option>`).join('')}
       </select>
 
-      <label>Starting Weight Scaling Factor</label>
+      <label for="ce_factor">Starting Weight Scaling Factor</label>
       <input id="ce_factor" type="number" step="0.05" value="0.3" placeholder="0.3">
       <div class="mu-sm">Fraction of bodyweight used for initial weight suggestion (e.g. 0.3 = 30% of bodyweight).</div>
 
-      <label>Form Steps (separated by semicolon)</label>
+      <label for="ce_steps">Form Steps (separated by semicolon)</label>
       <textarea id="ce_steps" rows="3" placeholder="Step 1; Step 2; Step 3"></textarea>
 
-      <label>Common Mistakes</label>
+      <label for="ce_mistakes">Common Mistakes</label>
       <input id="ce_mistakes" placeholder="e.g. Swinging torso, cutting depth">
 
       <button class="w" style="margin-top:16px" onclick="IronLog.saveCustomExercise()">
@@ -1903,14 +1889,15 @@ window.IronLog = {
   saveCustomExercise() {
     const name = $('ce_name').value.trim();
     const primary = $('ce_primary').value;
-    const factor = parseFloat($('ce_factor').value) || 0.3;
+    const factor = Number($('ce_factor').value);
     const stepsRaw = $('ce_steps').value.trim();
     const mistakes = $('ce_mistakes').value.trim() || 'Rushing the reps.';
 
     if (!name) return showToast('Please enter an exercise name.');
+    if (!Number.isFinite(factor) || factor < 0 || factor > 5) return showToast('Enter a starting weight multiplier between 0 and 5.');
 
     const steps = stepsRaw ? stepsRaw.split(';').map(s => s.trim()).filter(Boolean) : ['Perform reps under full control.'];
-    const exId = 'custom_' + Date.now();
+    const exId = 'custom_' + crypto.randomUUID().replaceAll('-', '_');
 
     const state = getState();
     if (!state.customExercises) state.customExercises = {};
@@ -1923,7 +1910,7 @@ window.IronLog = {
       mistakes
     };
 
-    saveState();
+    if (!saveLocalChanges()) return;
     closeModal();
     showToast(`"${name}" added to exercise library.`);
     renderApp();
@@ -1931,14 +1918,11 @@ window.IronLog = {
 
   rotateBodyView() {
     const container = $('bodyFigureContainer');
-    if (container) {
-      container.style.transform = 'scaleX(0)';
-      setTimeout(() => {
-        bodyView = bodyView === 'f' ? 'b' : 'f';
-        container.innerHTML = renderBodySvg();
-        container.style.transform = 'scaleX(1)';
-      }, 150);
-    }
+    if (!container) return;
+    bodyView = bodyView === 'f' ? 'b' : 'f';
+    container.innerHTML = renderBodySvg();
+    $('rotateBodyButton').textContent = bodyView === 'f' ? 'Show back' : 'Show front';
+    $('bodyViewLabel').textContent = bodyView === 'f' ? 'Front view' : 'Back view';
   },
 
   onBodyPointerDown(e) {
@@ -1953,12 +1937,16 @@ window.IronLog = {
 
   onSearchExercise(query) {
     exerciseSearchQuery = query;
-    renderApp();
+    $('exerciseResults').innerHTML = renderExerciseResults();
   },
 
   setExerciseFilter(muscle) {
     exerciseFilterMuscle = muscle;
-    renderApp();
+    for (const button of document.querySelectorAll('.exercise-filters button')) {
+      button.classList.toggle('g', button.dataset.muscle !== muscle);
+      button.setAttribute('aria-pressed', String(button.dataset.muscle === muscle));
+    }
+    $('exerciseResults').innerHTML = renderExerciseResults();
   },
 
   exportBackup() {
@@ -1974,17 +1962,23 @@ window.IronLog = {
     const file = event.target.files[0];
     if (!file) return;
 
+    if (!confirm('Restore this backup and replace the training log on this device?')) {
+      event.target.value = '';
+      return;
+    }
     const reader = new FileReader();
     reader.onload = (e) => {
       const res = importStateJson(e.target.result);
       if (res.success) {
-        showToast('Backup restored successfully!');
+        stopRestTimer();
+        showToast('Backup restored.');
         applyTheme();
         renderApp();
       } else {
         showToast(`Import failed: ${res.error}`);
       }
     };
+    reader.onerror = () => showToast('This file could not be read.');
     reader.readAsText(file);
     event.target.value = '';
   },
@@ -1998,110 +1992,35 @@ window.IronLog = {
     }
   },
 
-  confirmResetData() {
-    if (confirm('Are you sure you want to reset all IronLog data? This will erase all workout logs and measurements. This action cannot be undone.')) {
-      resetState();
-      currentTab = 'today';
-      renderApp();
-      showToast('All data has been reset.');
-    }
-  },
-
   currentAuthTab: 'signin',
-  pendingCheckinAfterAuth: false,
 
-  openAuthModal(initialTab = 'signin', options = {}) {
-    IronLog.pendingCheckinAfterAuth = Boolean(options?.requiredForCheckin);
-    const syncInfo = getSyncStatus();
-
-    if (syncInfo.user) {
-      // User is already logged in
-      const content = `
-        <h2>User Account</h2>
-        <div style="background:var(--bg);padding:14px;border-radius:var(--radius-sm);margin:14px 0">
-          <div class="r" style="gap:10px;align-items:center">
-            ${ICONS.user}
-            <div>
-              <div style="font-weight:700;font-size:16px">${syncInfo.user.email}</div>
-              <div class="mu-sm">Cloud ID: ${syncInfo.user.id.slice(0, 8)}...</div>
-            </div>
-          </div>
-          <div style="margin-top:12px;font-size:13px;display:flex;align-items:center;gap:6px">
-            <span class="sync-dot synced"></span>
-            <b>Cloud Sync Active</b> (Offline-First)
-          </div>
-          ${syncInfo.lastSynced ? `<div class="mu-sm" style="margin-top:2px">Last sync: ${new Date(syncInfo.lastSynced).toLocaleTimeString()}</div>` : ''}
-        </div>
-
-        <button class="w" style="margin-bottom:8px" onclick="IronLog.handleManualSync()">
-          ${ICONS.sync} Sync Now
-        </button>
-        <button class="g danger-outline" style="width:100%" onclick="IronLog.handleSignOut()">
-          Log Out
-        </button>
-      `;
-      openModal(content);
+  openAuthModal(initialTab = 'signin') {
+    if (!supportsCloudAuth()) return;
+    if ($('landingAuth')) {
+      IronLog.switchAuthTab(initialTab);
+      closeModal();
+      $('auth_email')?.focus();
       return;
     }
-
-    // Guest / Not Logged In
-    const isConfigured = isSupabaseConfigured();
-    IronLog.currentAuthTab = initialTab || 'signin';
-
-    const content = `
-      <h2>${options?.requiredForCheckin ? '🔒 Account Required to Check In' : 'Account & Cloud Sync'}</h2>
-      
-      ${options?.requiredForCheckin ? `
-        <div style="padding:10px 14px;background:rgba(228,83,26,0.15);border:1px solid var(--ac);border-radius:var(--radius-sm);margin:12px 0;font-size:13px">
-          <b>Check-in requires an account:</b> Please sign in or create an account to start your workout and track sets across devices.
+    const { user, lastSynced } = getSyncStatus();
+    if (user) {
+      openModal(`
+        <h2>Cloud backup</h2>
+        <p class="mu">${escapeMarkup(user.email)}</p>
+        <p data-sync-description>${syncPresentation().description}</p>
+        ${lastSynced ? `<p class="mu-sm">Last sync ${lastSynced.toLocaleTimeString()}</p>` : ''}
+        <div class="data-actions">
+          <button class="g" onclick="IronLog.handleManualSync()">Sync now</button>
+          <button class="g" onclick="IronLog.handleSignOut()">Sign out</button>
+          <button class="g" onclick="IronLog.closeModal()">Close</button>
         </div>
-      ` : `
-        <p class="mu-sm" style="margin-bottom:14px">
-          Sign in to automatically sync your workouts, measurements, and custom routines across all your browsers and devices.
-        </p>
-      `}
-
-      <div class="auth-tabs">
-        <div id="tab_signin" class="auth-tab ${IronLog.currentAuthTab === 'signin' ? 'active' : ''}" onclick="IronLog.switchAuthTab('signin')">Sign In</div>
-        <div id="tab_signup" class="auth-tab ${IronLog.currentAuthTab === 'signup' ? 'active' : ''}" onclick="IronLog.switchAuthTab('signup')">Create Account</div>
-      </div>
-
-      <div id="auth_error" style="display:none;color:var(--rd);font-size:13px;margin-bottom:10px;padding:8px;background:rgba(239,68,68,0.1);border-radius:6px"></div>
-
-      <label>Email Address</label>
-      <input id="auth_email" type="email" placeholder="you@example.com" autocomplete="email" required>
-
-      <label>Password</label>
-      <input id="auth_password" type="password" placeholder="At least 6 characters" autocomplete="current-password" required>
-
-      <div style="margin-top:16px">
-        <button id="auth_submit_btn" class="w" onclick="IronLog.submitAuth()">
-          ${IronLog.currentAuthTab === 'signup' ? 'Create Account' : 'Sign In'}
-        </button>
-      </div>
-
-      <div style="text-align:right;margin-top:8px">
-        <button type="button" onclick="IronLog.handleForgotPassword()" style="background:none;border:none;color:var(--mu);font-size:12px;cursor:pointer;padding:0;text-decoration:underline">
-          Forgot password?
-        </button>
-      </div>
-
-      <div style="display:flex;align-items:center;margin:18px 0;gap:10px">
-        <div style="flex:1;height:1px;background:var(--bd)"></div>
-        <span class="mu-sm" style="font-size:12px;text-transform:uppercase">Or</span>
-        <div style="flex:1;height:1px;background:var(--bd)"></div>
-      </div>
-
-      <button type="button" class="btn-google" onclick="IronLog.handleGoogleSignIn()">
-        ${ICONS.google}
-        <span>Continue with Google</span>
-      </button>
-
-      <div class="mu-sm" style="text-align:center;margin-top:16px;font-size:12px">
-        100% offline-friendly. Your workouts remain accessible even without internet.
-      </div>
-    `;
-    openModal(content);
+      `);
+      return;
+    }
+    IronLog.currentAuthTab = initialTab;
+    openModal(`<h2>Cloud backup</h2><p class="mu">Sign in to access your training across devices.</p>
+      <div class="auth-card">${renderAuthFields()}</div>
+      <button class="g w" style="margin-top:12px" onclick="IronLog.closeModal()">Close</button>`);
   },
 
   enterAsGuest() {
@@ -2110,85 +2029,50 @@ window.IronLog = {
   },
 
   switchAuthTab(tab) {
+    if ($('auth_submit_btn')?.disabled) return;
     IronLog.currentAuthTab = tab;
-    const tabSignIn = $('tab_signin');
-    const tabSignUp = $('tab_signup');
-    const submitBtn = $('auth_submit_btn');
-    const errBox = $('auth_error');
-    if (errBox) errBox.style.display = 'none';
-
-    if (tab === 'signup') {
-      tabSignIn?.classList.remove('active');
-      tabSignUp?.classList.add('active');
-      if (submitBtn) submitBtn.textContent = 'Create Account';
-    } else {
-      tabSignUp?.classList.remove('active');
-      tabSignIn?.classList.add('active');
-      if (submitBtn) submitBtn.textContent = 'Sign In';
+    const signingUp = tab === 'signup';
+    for (const [id, active] of [['tab_signin', !signingUp], ['tab_signup', signingUp]]) {
+      $(id)?.classList.toggle('active', active);
+      $(id)?.setAttribute('aria-pressed', String(active));
     }
+    $('auth_password')?.setAttribute('autocomplete', signingUp ? 'new-password' : 'current-password');
+    if ($('auth_submit_btn')) $('auth_submit_btn').textContent = signingUp ? 'Create account' : 'Sign in';
+    if ($('forgotButton')) $('forgotButton').hidden = signingUp;
+    if ($('auth_error')) $('auth_error').hidden = true;
   },
 
   async submitAuth() {
-    const email = ($('auth_email')?.value || '').trim();
-    const password = $('auth_password')?.value || '';
-    const errBox = $('auth_error');
-    const submitBtn = $('auth_submit_btn');
-
-    if (!email || !password) {
-      if (errBox) {
-        errBox.textContent = 'Please enter both email and password.';
-        errBox.style.display = 'block';
-      }
+    const email = $('auth_email')?.value.trim();
+    const password = $('auth_password')?.value;
+    const errorBox = $('auth_error');
+    const button = $('auth_submit_btn');
+    if (button?.disabled || !email || !password) return;
+    const signingUp = IronLog.currentAuthTab === 'signup';
+    if (signingUp && password.length < 6) {
+      errorBox.textContent = 'Use at least 6 characters for your password.';
+      errorBox.hidden = false;
       return;
     }
-
+    button.disabled = true;
+    errorBox.hidden = true;
+    button.textContent = signingUp ? 'Creating account…' : 'Signing in…';
     try {
-      if (submitBtn) {
-        submitBtn.disabled = true;
-        submitBtn.textContent = 'Processing...';
-      }
-
-      if (IronLog.currentAuthTab === 'signup') {
-        const res = await signUpWithEmail(email, password);
-        sessionStorage.setItem('il_guest_pass', 'true');
-        if (res.user && !res.session) {
-          showToast('Account created! Please check your email to verify.');
-          IronLog.closeModal();
-        } else {
-          showToast('Account created and logged in!');
-          IronLog.closeModal();
-          await pullFromCloud();
-          if (IronLog.pendingCheckinAfterAuth) {
-            IronLog.pendingCheckinAfterAuth = false;
-            IronLog.checkinWorkout();
-          } else {
-            renderApp();
-          }
-        }
+      await connectSync();
+      const result = signingUp ? await signUpWithEmail(email, password) : await signInWithEmail(email, password);
+      if (result.session) {
+        closeModal();
+        showToast('Signed in.');
       } else {
-        await signInWithEmail(email, password);
-        sessionStorage.setItem('il_guest_pass', 'true');
-        showToast('Signed in successfully!');
-        IronLog.closeModal();
-        await pullFromCloud();
-        if (IronLog.pendingCheckinAfterAuth) {
-          IronLog.pendingCheckinAfterAuth = false;
-          IronLog.checkinWorkout();
-        } else {
-          renderApp();
-        }
+        showToast('Check your email for a link to confirm your account.');
+        closeModal();
       }
     } catch (err) {
-      console.error('Auth error:', err);
-      if (errBox) {
-        errBox.textContent = err.message || 'Authentication failed. Please check credentials.';
-        errBox.style.display = 'block';
-      }
+      errorBox.textContent = authErrorMessage(err);
+      errorBox.hidden = false;
     } finally {
-      if (submitBtn) {
-        submitBtn.disabled = false;
-        submitBtn.textContent = IronLog.currentAuthTab === 'signup' ? 'Create Account' : 'Sign In';
-      }
+      button.disabled = false;
+      button.textContent = signingUp ? 'Create account' : 'Sign in';
     }
   },
 
@@ -2202,11 +2086,11 @@ window.IronLog = {
       </p>
       <div id="fp_error" style="display:none;color:var(--rd);font-size:13px;margin-bottom:10px;padding:8px;background:rgba(239,68,68,0.1);border-radius:6px"></div>
       <div id="fp_success" style="display:none;color:#4caf50;font-size:13px;margin-bottom:10px;padding:10px 12px;background:rgba(76,175,80,0.1);border-radius:6px;line-height:1.5"></div>
-      <label>Email Address</label>
-      <input id="fp_email" type="email" placeholder="you@example.com" autocomplete="email">
-      <button id="fp_btn" class="w" style="margin-top:14px" onclick="IronLog.submitForgotPassword()">
-        Send Reset Link
-      </button>
+      <form onsubmit="event.preventDefault(); IronLog.submitForgotPassword()">
+        <label for="fp_email">Email address</label>
+        <input id="fp_email" type="email" placeholder="you@example.com" autocomplete="email" required>
+        <button id="fp_btn" class="w" style="margin-top:14px" type="submit">Send reset link</button>
+      </form>
       <button class="g" style="width:100%;margin-top:8px" onclick="IronLog.openAuthModal('signin')">
         ← Back to Sign In
       </button>
@@ -2220,6 +2104,7 @@ window.IronLog = {
     const successBox = $('fp_success');
     const btn = $('fp_btn');
 
+    if (btn?.disabled) return;
     if (!email) {
       if (errBox) { errBox.textContent = 'Please enter your email address.'; errBox.style.display = 'block'; }
       return;
@@ -2233,7 +2118,7 @@ window.IronLog = {
       }
       await resetPasswordForEmail(email);
       if (successBox) {
-        successBox.innerHTML = `✅ Reset link sent to <b>${email}</b>.<br>Check your inbox (and spam folder). Click the link in the email to set a new password.`;
+        successBox.textContent = 'Check your email for a password reset link. It may be in your spam folder.';
         successBox.style.display = 'block';
       }
       if (btn) { btn.style.display = 'none'; }
@@ -2241,7 +2126,7 @@ window.IronLog = {
       if (typeof localStorage !== 'undefined') {
         localStorage.removeItem('il_awaiting_password_reset');
       }
-      if (errBox) { errBox.textContent = err.message || 'Failed to send reset email.'; errBox.style.display = 'block'; }
+      if (errBox) { errBox.textContent = authErrorMessage(err); errBox.style.display = 'block'; }
     } finally {
       if (btn && btn.style.display !== 'none') { btn.disabled = false; btn.textContent = 'Send Reset Link'; }
     }
@@ -2252,13 +2137,13 @@ window.IronLog = {
       <h2>🔑 Set New Password</h2>
       <p class="mu-sm" style="margin-bottom:16px">Choose a strong new password for your IronLog account.</p>
       <div id="pr_error" style="display:none;color:var(--rd);font-size:13px;margin-bottom:10px;padding:8px;background:rgba(239,68,68,0.1);border-radius:6px"></div>
-      <label>New Password</label>
-      <input id="pr_password" type="password" placeholder="At least 6 characters" autocomplete="new-password">
-      <label style="margin-top:10px">Confirm New Password</label>
-      <input id="pr_confirm" type="password" placeholder="Repeat your new password" autocomplete="new-password">
-      <button id="pr_btn" class="w" style="margin-top:16px" onclick="IronLog.submitNewPassword()">
-        Update Password
-      </button>
+      <form onsubmit="event.preventDefault(); IronLog.submitNewPassword()">
+      <label for="pr_password">New password</label>
+      <input id="pr_password" type="password" placeholder="At least 6 characters" autocomplete="new-password" minlength="6" required>
+      <label for="pr_confirm" style="margin-top:10px">Confirm new password</label>
+      <input id="pr_confirm" type="password" placeholder="Repeat your new password" autocomplete="new-password" minlength="6" required>
+      <button id="pr_btn" class="w" style="margin-top:16px" type="submit">Update password</button>
+      </form>
     `;
     openModal(content);
   },
@@ -2269,6 +2154,7 @@ window.IronLog = {
     const errBox = $('pr_error');
     const btn = $('pr_btn');
 
+    if (btn?.disabled) return;
     if (!password || password.length < 6) {
       if (errBox) { errBox.textContent = 'Password must be at least 6 characters.'; errBox.style.display = 'block'; }
       return;
@@ -2285,102 +2171,55 @@ window.IronLog = {
       if (typeof localStorage !== 'undefined') {
         localStorage.removeItem('il_awaiting_password_reset');
       }
-      sessionStorage.setItem('il_guest_pass', 'true');
-      showToast('✅ Password updated! You are now signed in.');
+      showToast('Password updated. You’re signed in.');
       closeModal();
-      await pullFromCloud();
-      renderApp();
+      await connectSync();
     } catch (err) {
-      if (errBox) { errBox.textContent = err.message || 'Failed to update password.'; errBox.style.display = 'block'; }
+      if (errBox) { errBox.textContent = authErrorMessage(err); errBox.style.display = 'block'; }
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = 'Update Password'; }
     }
   },
 
   async handleGoogleSignIn() {
+    const button = $('googleButton');
+    if (button?.disabled) return;
+    if (button) button.disabled = true;
     try {
-      sessionStorage.setItem('il_guest_pass', 'true');
       await signInWithGoogle();
     } catch (err) {
-      console.error('Google sign-in error:', err);
-      let msg = err.message || 'Google sign-in failed.';
-      if (msg.includes('provider is not enabled') || msg.includes('validation_failed')) {
-        msg = 'Google provider is not enabled yet in your Supabase dashboard. Please sign in with Email & Password or enable Google under Supabase Auth → Providers.';
-      }
-      const errBox = $('auth_error');
-      if (errBox) {
-        errBox.textContent = msg;
-        errBox.style.display = 'block';
+      const message = authErrorMessage(err);
+      const errorBox = $('auth_error');
+      if (errorBox) {
+        errorBox.textContent = message;
+        errorBox.hidden = false;
       } else {
-        showToast(msg);
+        showToast(message);
       }
+      if (button) button.disabled = false;
     }
   },
 
   async handleSignOut() {
     try {
-      const state = getState();
-      if (state.a) {
-        state.a = null;
-        saveState();
-      }
-      sessionStorage.removeItem('il_guest_pass');
       await signOutUser();
-      showToast('Logged out.');
-      IronLog.closeModal();
+      disconnectSync();
+      sessionStorage.removeItem('il_guest_pass');
+      stopRestTimer();
+      refreshChatForAccount();
+      closeModal();
+      applyTheme();
       renderApp();
+      showToast('Signed out on this device.');
     } catch (err) {
-      showToast(err.message || 'Error signing out.');
+      showToast(authErrorMessage(err));
     }
   },
 
   async handleManualSync() {
-    showToast('Syncing with cloud...');
+    closeModal();
     const ok = await pullFromCloud();
-    if (ok) {
-      showToast('Synced successfully with cloud!');
-    } else {
-      showToast('Sync completed (or working offline).');
-    }
-    renderApp();
-  },
-
-  saveSupabaseConfigFromSettings() {
-    const url = ($('cfg_sb_url')?.value || '').trim();
-    const key = ($('cfg_sb_key')?.value || '').trim();
-    setSupabaseConfig(url, key);
-    showToast('Supabase connection saved!');
-    renderApp();
-  },
-
-  showSupabaseSqlGuide() {
-    const sql = `-- Run this in your Supabase SQL Editor:
-create table if not exists public.user_data (
-  user_id uuid references auth.users not null primary key,
-  state jsonb not null default '{}'::jsonb,
-  updated_at timestamp with time zone default timezone('utc'::text, now()) not null
-);
-
-alter table public.user_data enable row level security;
-
-create policy "Users can view their own data"
-  on public.user_data for select using (auth.uid() = user_id);
-
-create policy "Users can insert their own data"
-  on public.user_data for insert with check (auth.uid() = user_id);
-
-create policy "Users can update their own data"
-  on public.user_data for update using (auth.uid() = user_id);`;
-
-    const content = `
-      <h2>Supabase SQL Setup</h2>
-      <p class="mu-sm">Open your Supabase project dashboard → <b>SQL Editor</b> → Paste and Run this snippet:</p>
-      <textarea rows="10" readonly style="font-family:monospace;font-size:12px;margin:10px 0;width:100%">${sql}</textarea>
-      <button class="w" onclick="navigator.clipboard.writeText(\`${sql}\`).then(() => IronLog.showToast('SQL copied to clipboard!'))">
-        Copy SQL to Clipboard
-      </button>
-    `;
-    openModal(content);
+    showToast(ok ? 'Cloud backup is up to date.' : 'Cloud backup is unavailable. Your training log is on this device.');
   },
 
   showToast(msg) {
@@ -2407,7 +2246,7 @@ if (typeof document !== 'undefined') {
   }
 
   // Register service worker for offline PWA
-  if ('serviceWorker' in navigator) {
+  if ('serviceWorker' in navigator && supportsCloudAuth()) {
     navigator.serviceWorker.register('./sw.js').catch(err => {
       console.warn('ServiceWorker registration error:', err);
     });

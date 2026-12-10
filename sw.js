@@ -1,5 +1,7 @@
-const CACHE_NAME = 'ironlog-v2.4.3';
-const ASSETS = [
+const CACHE_NAME = 'ironlog-v2.5.0';
+const APP_URL = new URL('./', self.registration.scope);
+const SHELL_URL = new URL('index.html', APP_URL).href;
+const CORE_ASSETS = [
   './',
   './index.html',
   './privacy.html',
@@ -13,80 +15,54 @@ const ASSETS = [
   './js/icons.js',
   './js/supabase.js',
   './js/sync.js',
-  './icons/icon.svg',
-  'https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2',
-  'https://fonts.googleapis.com/css2?family=Barlow+Condensed:wght@600;700&family=Barlow:wght@400;500;600;700&display=swap'
+  './icons/icon.svg'
 ];
+const CACHEABLE_CDNS = ['https://cdn.jsdelivr.net', 'https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE_NAME).then((cache) => {
-      return cache.addAll(ASSETS).catch((err) => {
-        console.warn('Some assets could not be pre-cached:', err);
-      });
-    }).then(() => self.skipWaiting())
-  );
+self.addEventListener('install', event => {
+  event.waitUntil(caches.open(CACHE_NAME).then(cache => cache.addAll(
+    CORE_ASSETS.map(path => new Request(new URL(path, APP_URL), { cache: 'reload' }))
+  )));
 });
 
-self.addEventListener('activate', (event) => {
-  event.waitUntil(
-    caches.keys().then((keys) => {
-      return Promise.all(
-        keys.map((key) => {
-          if (key !== CACHE_NAME) {
-            console.log('Evicting old Service Worker cache:', key);
-            return caches.delete(key);
-          }
-        })
-      );
-    }).then(() => self.clients.claim())
-  );
+self.addEventListener('activate', event => {
+  event.waitUntil((async () => {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter(key => key.startsWith('ironlog-') && key !== CACHE_NAME)
+      .map(key => caches.delete(key)));
+    await self.clients.claim();
+  })());
 });
 
-self.addEventListener('fetch', (event) => {
-  // Only handle GET requests
-  if (event.request.method !== 'GET') return;
+self.addEventListener('fetch', event => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  const isApp = url.origin === APP_URL.origin && url.pathname.startsWith(APP_URL.pathname);
+  const isCdnAsset = CACHEABLE_CDNS.includes(url.origin) && ['script', 'style', 'font'].includes(req.destination);
+  if (!isApp && !isCdnAsset) return;
 
-  const url = new URL(event.request.url);
-  const isSameOrigin = url.origin === self.location.origin;
-
-  // Network-First for core application files (HTML, JS, CSS, navigation)
-  // This ensures live code updates are immediately served when online,
-  // preventing stale cached code traps while preserving full offline functionality.
-  const isAppCode = isSameOrigin && (
-    event.request.mode === 'navigate' ||
-    url.pathname.endsWith('.js') ||
-    url.pathname.endsWith('.html') ||
-    url.pathname.endsWith('.css') ||
-    url.pathname === '/' ||
-    url.pathname.endsWith('/')
-  );
-
-  if (isAppCode) {
-    event.respondWith(
-      fetch(event.request)
-        .then((networkResponse) => {
-          if (networkResponse && networkResponse.status === 200) {
-            const clone = networkResponse.clone();
-            caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
-          }
-          return networkResponse;
-        })
-        .catch(() => caches.match(event.request))
-    );
-    return;
-  }
-
-  // Cache-First for static assets (fonts, icons, cdn scripts)
-  event.respondWith(
-    caches.match(event.request).then((cached) => {
-      return cached || fetch(event.request).then((networkResponse) => {
-        if (networkResponse && networkResponse.status === 200) {
-          const clone = networkResponse.clone();
-          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+  const isShell = req.mode === 'navigate' && (url.pathname === APP_URL.pathname || url.pathname === new URL(SHELL_URL).pathname);
+  const cacheKey = isShell ? SHELL_URL : req;
+  const isAppCode = isApp && (req.mode === 'navigate' || /\.(js|css|html|webmanifest)$/.test(url.pathname));
+  event.respondWith((async () => {
+    const cache = await caches.open(CACHE_NAME);
+    if (!isAppCode) {
+      const cached = await cache.match(cacheKey);
+      if (cached) return cached;
+    }
+    try {
+      const response = await fetch(req);
+      if (response.ok || response.type === 'opaque') {
+        try { await cache.put(cacheKey, response.clone()); } catch (err) {
+          console.warn('IronLog could not cache an asset:', err);
         }
-        return networkResponse;
-      });
-    })
-  );
+      } else if (response.status >= 500) {
+        return await cache.match(cacheKey) || response;
+      }
+      return response;
+    } catch {
+      return await cache.match(cacheKey) || Response.error();
+    }
+  })());
 });

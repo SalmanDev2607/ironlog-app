@@ -4,15 +4,16 @@
 import { 
   DEFAULT_EXERCISES, 
   MUSCLE_GROUPS, 
-  WORKOUT_SPLITS, 
   GOLDEN_RATIOS, 
-  getMuscleRecovery 
+  getMuscleRecovery,
+  getScheduledWorkout
 } from './exercises.js';
 
 import { 
   getState, 
   getTodayDate, 
-  getLatestWeight, 
+  getLatestWeight,
+  getLocalAccount,
   formatWeight 
 } from './state.js';
 
@@ -20,9 +21,11 @@ import { getClient } from './supabase.js';
 
 import { ICONS } from './icons.js';
 
-const CACHE_STORAGE_KEY = 'il_chatbot_cache_v4';
-const HISTORY_STORAGE_KEY = 'il_chatbot_history_v4';
-const AI_CONFIG_STORAGE_KEY = 'il_ai_config';
+const CACHE_STORAGE_KEY = 'il_chatbot_cache_v5';
+const HISTORY_STORAGE_KEY = 'il_chatbot_history_v5';
+const AI_CONFIG_STORAGE_KEY = 'il_ai_config_v2';
+const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const EMBEDDING_MODELS = { gemini: 'gemini-embedding-001', openai: 'text-embedding-3-small' };
 const MAX_CACHE_ENTRIES = 150;
 const SIMILARITY_THRESHOLD = 0.70; // 70% similarity threshold for cache hit
 
@@ -35,52 +38,39 @@ export const IRONLOG_RAG_CORPUS = [
     title: 'Progressive Overload & Double Progression Algorithm',
     category: 'training',
     keywords: ['progressive', 'overload', 'progression', 'suggest', 'weight', 'increase', 'reps', 'sets', 'algorithm'],
-    content: `IronLog implements a smart double progression model for progressive overload:
-1. Target Rep Brackets: Each movement has an optimal hypertrophy rep target (e.g. 8–10 reps).
-2. Weight Increase Threshold: When a lifter reaches the upper ceiling of their target reps on all working sets with strict form, IronLog recommends increasing the load on the next workout.
-   • Compound Lifts (Bench Press, Squats, Deadlifts, Overhead Press, Rows): Recommend adding +2.5 kg (+5 lbs).
-   • Isolation Lifts (Dumbbell Lateral Raises, Bicep Curls, Tricep Pushdowns, Calf Raises): Recommend adding +1 to 2 kg (+2.5 lbs).
-3. Rep Progression: If adding weight is not yet feasible, the app encourages adding repetitions within the target range before increasing resistance.
-4. Auto-Preloading: IronLog pre-loads previous session weights so lifters always know the exact benchmark to beat.`
+    content: `Use double progression by adding reps at your current weight, then increasing the load once your sets reliably reach the top of the rep range with good form.
+• IronLog pre-fills the last logged weight for an exercise. Adjust it when you’re ready to progress.
+• If you haven’t logged the exercise before, IronLog estimates a starting weight using your bodyweight and the exercise’s multiplier.
+• The Today tab shows target sets and a rep range. You can record additional sets when needed.`
   },
   {
     id: 'golden_era_ratios',
     title: 'Golden-Era Aesthetic Proportions & Steve Reeves Grecian Ratios',
     category: 'aesthetic',
     keywords: ['golden', 'era', 'ratio', 'ratios', 'aesthetic', 'steve', 'reeves', 'grecian', 'mccallum', 'proportions', 'waist', 'arm', 'chest', 'v-taper', 'body'],
-    content: `IronLog's Body model calculates classic Golden-Era bodybuilding targets based on Steve Reeves and John McCallum formulas:
-• V-Taper (Chest-to-Waist): The Golden Ratio is 1.618. Target chest circumference is 1.618× your waist circumference.
-• Arm Size: Target arm circumference is approximately 2.52 × wrist circumference.
-• Classical Symmetry (1:1:1): Calves and Neck circumferences should ideally match your Arm circumference.
-• Thighs: Target thigh circumference is approximately 1.75 × knee circumference.
-Lifters enter wrist, knee, and tape measurements in the Body tab to calculate their aesthetic rating and 1-month future projections.`
+    content: `The Body tab compares your measurements with classic bodybuilding proportions using height and a ratio for each measurement.
+• Record chest, shoulders, bicep, waist, hips, thigh, and calf measurements in the Body tab.
+• Open a proportion row to see the measured circumference and the target used in the calculation.
+• Priority muscles receive an extra target set when they appear in a workout.`
   },
   {
     id: 'muscle_recovery',
     title: 'Muscle Recovery Tracking & Fatigue Modeling',
     category: 'recovery',
     keywords: ['recovery', 'muscle', 'soreness', 'fatigue', 'score', 'status', 'ready', 'hours', 'body', 'map'],
-    content: `IronLog monitors recovery across all 11 primary muscle groups:
-• Calculation Method: Every completed workout logs volume (sets × reps) for targeted muscles. Recovery regenerates over 24 to 72 hours based on total volume and muscle size.
-• Small Muscles (Biceps, Triceps, Calves, Abs): Recover within 24 to 48 hours.
-• Large Muscles (Quads, Hamstrings, Chest, Back): Recover within 48 to 72 hours.
-• Color Status on Anatomical Body Map:
-  🔴 Red (<40%): High fatigue; active rest advised.
-  🟡 Yellow (40–80%): Partial recovery; moderate volume allowable.
-  🟢 Green (>80%): Fully recovered and primed for progressive overload.
-Users can inspect the front and back anatomical visualizer on the Body tab.`
+    content: `IronLog estimates muscle recovery from the elapsed time since your last workout with at least three sets that primarily trained that muscle.
+• Recovering: Less than 36 hours.
+• Almost ready: 36 to under 56 hours.
+• Ready: 56 hours or more, or no qualifying workout in your history.
+Open the Progress tab to see the front and back recovery map.`
   },
   {
     id: 'workout_splits',
     title: '15 Workout Splits & Custom Daily Routines',
     category: 'splits',
     keywords: ['workout', 'routine', 'split', 'splits', 'ppl', 'push', 'pull', 'legs', 'upper', 'lower', 'arnold', 'full', 'body', 'schedule'],
-    content: `IronLog includes 15 built-in workout routines:
-1. Push-Pull-Legs (PPL 6-Day): The default hypertrophy split rotating Push A, Pull A, Legs A, Push B, Pull B, Legs B, and Sunday Rest.
-2. Upper / Lower Split (4-Day): Balances volume with extra recovery days.
-3. Arnold Split (6-Day): Classic split pairing Chest & Back on Day 1, Shoulders & Arms on Day 2, and Legs on Day 3.
-4. Full Body (3-Day): Optimal for beginners or time-constrained schedules.
-Lifters can swap exercises, reorder movements, or use the "Override Split" button on the Today tab to switch routines on any day.`
+    content: `IronLog includes 15 workout templates. The default schedule is Push A on Monday, Pull A on Tuesday, Legs A on Wednesday, Push B on Thursday, Pull B on Friday, Legs B on Saturday, and rest on Sunday.
+Use Workout plan on the Today tab to select another template or rest. Use Skip or Add an exercise to adjust the movement list.`
   },
   {
     id: 'exercise_library',
@@ -101,12 +91,11 @@ Users can create unlimited custom exercises via the Exercises tab.`
     title: 'Active Workout Logging & Check-In Protocol',
     category: 'logging',
     keywords: ['log', 'logging', 'active', 'session', 'start', 'finish', 'checkin', 'check-in', 'set', 'sets', 'reps', 'weight', 'track'],
-    content: `How to log training sessions in IronLog:
-1. Navigate to the Today tab and tap "Start Workout" or "Check In".
-2. Enter the working Weight and Reps for each set.
-3. Tap the Checkmark (✓) button to mark the set complete. This immediately activates the Rest Timer.
-4. If you need to substitute an exercise, tap "Swap" to pick another movement for that muscle group.
-5. Tap "Finish Workout" when complete. The session is saved to local history and scheduled for debounced cloud backup.`
+    content: `How to log training in IronLog:
+1. Open Today and choose Start workout.
+2. Enter the weight and reps. For bodyweight exercises with no extra load, enter 0.
+3. Choose Log set to save the set and start resting. Pause, adjust, or dismiss the timer as needed.
+4. When you’re done, choose Finish Workout. View the result in Progress under Workout History.`
   },
   {
     id: 'rest_timer_chime',
@@ -114,10 +103,10 @@ Users can create unlimited custom exercises via the Exercises tab.`
     category: 'timer',
     keywords: ['timer', 'rest', 'chime', 'sound', 'bell', 'audio', 'vibrate', 'vibration', 'haptics', 'pause', 'adjust'],
     content: `IronLog includes an integrated rest timer:
-• Auto-Start: Automatically triggers as soon as any set is marked complete (✓).
+• Choose Log set to start the timer.
 • Web Audio Synthesis: Rather than streaming MP3s, IronLog synthesizes a resonant harmonic chime directly via the browser's Web Audio API. Works 100% offline.
 • Tactile Haptics: Triggers a double-pulse vibration on supported mobile devices when rest expires.
-• Floating Rest Bar: Provides quick +/-15s and +30s buttons, pause, and dismiss.
+• Floating Rest Bar: Provides −15s and +30s buttons, pause, and dismiss.
 • Duration: Default is 90 seconds, customizable in Settings.`
   },
   {
@@ -125,11 +114,10 @@ Users can create unlimited custom exercises via the Exercises tab.`
     title: 'Offline-First Architecture & Supabase Cloud Sync',
     category: 'sync',
     keywords: ['offline', 'cloud', 'sync', 'supabase', 'backup', 'guest', 'account', 'login', 'signup', 'merge', 'storage'],
-    content: `IronLog's offline-first architecture:
-• Local Storage: All workouts and weights are saved instantly to localStorage ('il'). You never lose workout data due to poor gym reception.
-• Debounced Sync: 1.5 seconds after saving, changes automatically sync to Supabase PostgreSQL ('user_data' table).
-• Non-Destructive Union Merge: Workout sessions and weights are merged by date and unique timestamp keys, ensuring multi-device synchronization never overwrites logs.
-• Guest Mode vs Account: Full offline browsing in Guest Mode; signing in with Google or Email activates cloud backup.`
+    content: `IronLog saves training on your device while you work:
+• An account is optional for logging workouts, measurements, and weight.
+• When signed in, changes are backed up to Supabase in the background as connectivity allows.
+• You can download a JSON backup from Settings at any time.`
   },
   {
     id: 'units_and_settings',
@@ -443,15 +431,18 @@ export async function generateEmbedding(text, apiKey, provider = 'gemini') {
 
   try {
     if (provider === 'gemini') {
-      const url = `https://generativelanguage.googleapis.com/v1beta/models/text-embedding-004:embedContent?key=${apiKey.trim()}`;
+      const model = EMBEDDING_MODELS.gemini;
+      const url = `https://generativelanguage.googleapis.com/v1beta/models/${model}:embedContent`;
       const payload = {
-        model: 'models/text-embedding-004',
+        model: `models/${model}`,
+        outputDimensionality: 768,
         content: { parts: [{ text: text.slice(0, 2000) }] }
       };
 
       const res = await fetch(url, {
+        signal: AbortSignal.timeout?.(8000),
         method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey.trim() },
         body: JSON.stringify(payload)
       });
 
@@ -463,12 +454,13 @@ export async function generateEmbedding(text, apiKey, provider = 'gemini') {
     if (provider === 'openai') {
       const url = 'https://api.openai.com/v1/embeddings';
       const payload = {
-        model: 'text-embedding-3-small',
+        model: EMBEDDING_MODELS.openai,
         input: text.slice(0, 2000),
         dimensions: 768
       };
 
       const res = await fetch(url, {
+        signal: AbortSignal.timeout?.(8000),
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -494,13 +486,14 @@ export async function generateEmbedding(text, apiKey, provider = 'gemini') {
 export async function searchSupabasePgVector(query, apiKey, provider = 'gemini', topK = 3) {
   try {
     const client = getClient();
-    if (!client) return null;
+    if (!client || !EMBEDDING_MODELS[provider]) return null;
 
     const queryEmbedding = await generateEmbedding(query, apiKey, provider);
     if (!queryEmbedding) return null;
 
     const { data, error } = await client.rpc('match_ironlog_documents', {
       query_embedding: queryEmbedding,
+      query_model: EMBEDDING_MODELS[provider],
       match_threshold: 0.35,
       match_count: topK
     });
@@ -545,34 +538,33 @@ export async function syncCorpusToSupabase(apiKey, provider = 'gemini', onProgre
   if (!client) throw new Error('Supabase is not configured.');
   if (!apiKey) throw new Error('API key is required to generate vector embeddings.');
 
+  if (!isCorpusAdmin()) throw new Error('Corpus updates require the Supabase admin role.');
+  const model = EMBEDDING_MODELS[provider];
+  if (!model) throw new Error('Choose Gemini or OpenAI to generate embeddings.');
   let synced = 0;
-  for (const chunk of IRONLOG_RAG_CORPUS) {
-    if (onProgress) onProgress(synced + 1, IRONLOG_RAG_CORPUS.length, chunk.title);
-
-    // Compute embedding for the chunk
+  for (const [index, chunk] of IRONLOG_RAG_CORPUS.entries()) {
+    onProgress?.(index + 1, IRONLOG_RAG_CORPUS.length, chunk.title);
     const embedding = await generateEmbedding(`${chunk.title}\n${chunk.content}`, apiKey, provider);
-
-    const row = {
+    if (!embedding || embedding.length !== 768) throw new Error('Could not generate a 768-dimensional embedding.');
+    const { error } = await client.from('ironlog_rag_documents').upsert({
       id: chunk.id,
       title: chunk.title,
       category: chunk.category,
       content: chunk.content,
-      embedding: embedding || null,
+      embedding,
+      embedding_model: model,
       updated_at: new Date().toISOString()
-    };
-
-    const { error } = await client
-      .from('ironlog_rag_documents')
-      .upsert(row, { onConflict: 'id' });
-
-    if (error) {
-      console.warn(`Failed to upsert chunk ${chunk.id}:`, error.message);
-    } else {
-      synced++;
-    }
+    }, { onConflict: 'id' });
+    if (error) throw new Error(error.message);
+    synced++;
   }
-
   return { total: IRONLOG_RAG_CORPUS.length, synced };
+}
+
+function dateWithOffset(date, days) {
+  const changed = new Date(date);
+  changed.setDate(changed.getDate() + days);
+  return changed;
 }
 
 /**
@@ -585,43 +577,15 @@ export function buildLiveUserContext() {
   const lenUnit = state.u || 'cm';
   const latestWeight = getLatestWeight();
 
-  // Today's split
-  let todaySplitName = 'Rest Day';
-  let todayExercises = [];
-
-  const dayIndex = (new Date().getDay() + 6) % 7;
-  const todaySplit = (state.ov && state.ov.d === todayStr)
-    ? (state.ov.i >= 0 ? WORKOUT_SPLITS[state.ov.i] : null)
-    : (dayIndex <= 5 ? WORKOUT_SPLITS[dayIndex] : null);
-
-  if (todaySplit) {
-    todaySplitName = todaySplit[0];
-    todayExercises = (todaySplit[1] || []).map(id => DEFAULT_EXERCISES[id]?.name || id);
-  }
-
-  // Tomorrow's split
-  const tomorrowDay = (new Date().getDay() + 1) % 7;
-  const tomorrowIndex = (tomorrowDay + 6) % 7;
-  let tomorrowSplitName = 'Rest Day';
-  let tomorrowExercises = [];
-
-  const tomorrowSplit = tomorrowIndex <= 5 ? WORKOUT_SPLITS[tomorrowIndex] : null;
-  if (tomorrowSplit) {
-    tomorrowSplitName = tomorrowSplit[0];
-    tomorrowExercises = (tomorrowSplit[1] || []).map(id => DEFAULT_EXERCISES[id]?.name || id);
-  }
-
-  // Day after tomorrow's split
-  const dayAfterTomorrowDate = new Date(Date.now() + 2 * 86400000);
-  const dayAfterTomorrowIndex = (dayAfterTomorrowDate.getDay() + 6) % 7;
-  let dayAfterTomorrowSplitName = 'Rest Day';
-  let dayAfterTomorrowExercises = [];
-
-  const dayAfterTomorrowSplit = dayAfterTomorrowIndex <= 5 ? WORKOUT_SPLITS[dayAfterTomorrowIndex] : null;
-  if (dayAfterTomorrowSplit) {
-    dayAfterTomorrowSplitName = dayAfterTomorrowSplit[0];
-    dayAfterTomorrowExercises = (dayAfterTomorrowSplit[1] || []).map(id => DEFAULT_EXERCISES[id]?.name || id);
-  }
+  const now = new Date();
+  const dayAfterTomorrowDate = dateWithOffset(now, 2);
+  const getPlan = date => {
+    const plan = getScheduledWorkout(state, date);
+    return [plan?.[0] || 'Rest Day', (plan?.[1] || []).map(id => DEFAULT_EXERCISES[id]?.name || id)];
+  };
+  const [todaySplitName, todayExercises] = getPlan(now);
+  const [tomorrowSplitName, tomorrowExercises] = getPlan(dateWithOffset(now, 1));
+  const [dayAfterTomorrowSplitName, dayAfterTomorrowExercises] = getPlan(dayAfterTomorrowDate);
 
   const activeStatus = state.a 
     ? `Active Workout in progress: ${state.a.n || 'Training'} (Started ${new Date(state.a.start).toLocaleTimeString()})`
@@ -672,88 +636,28 @@ ${query}`
 }
 
 // -------------------------------------------------------------
-// Admin Authorization & Write-Only Security
-// -------------------------------------------------------------
-
-export const ADMIN_EMAILS = ['salman.a@vigocare.com', 'admin@ironlog.app'];
-export const DEFAULT_ADMIN_EMAIL = 'salman.a@vigocare.com';
-export const DEFAULT_ADMIN_PASSCODE = 'ironlog-admin-2026';
-const ADMIN_STORAGE_KEY = 'il_admin_passcode';
-const ADMIN_SESSION_KEY = 'il_admin_session';
-
-export function getAdminPasscode() {
-  try {
-    return localStorage.getItem(ADMIN_STORAGE_KEY) || DEFAULT_ADMIN_PASSCODE;
-  } catch (e) {
-    return DEFAULT_ADMIN_PASSCODE;
-  }
+// Supabase enforces the same role in its row-level security policy.
+function isCorpusAdmin() {
+  return typeof window !== 'undefined' && window.IronLog?.getCurrentUser()?.app_metadata?.role === 'admin';
 }
 
-export function setAdminPasscode(newPasscode) {
-  if (!newPasscode || newPasscode.trim().length < 6) {
-    throw new Error('Admin passcode must be at least 6 characters.');
-  }
-  try {
-    localStorage.setItem(ADMIN_STORAGE_KEY, newPasscode.trim());
-    return true;
-  } catch (e) {
-    return false;
-  }
+function chatStorageKey(key, owner = getLocalAccount()) {
+  return `${key}:${owner || 'local'}`;
 }
 
-export function isAdminSession() {
-  try {
-    // 1. Session-level authentication in this browser tab
-    if (typeof sessionStorage !== 'undefined' && sessionStorage.getItem(ADMIN_SESSION_KEY) === 'true') {
-      return true;
-    }
-    // 2. Authenticated Supabase user matching admin email or role
-    if (typeof window !== 'undefined' && window.IronLog && typeof window.IronLog.getCurrentUser === 'function') {
-      const user = window.IronLog.getCurrentUser();
-      if (user && (ADMIN_EMAILS.includes(user.email) || user.app_metadata?.role === 'admin')) {
-        return true;
-      }
-    }
-  } catch (e) {}
-  return false;
-}
-
-export function verifyAdminPasscode(enteredPasscode) {
-  if (!enteredPasscode) return false;
-  const currentPasscode = getAdminPasscode();
-  if (enteredPasscode.trim() === currentPasscode.trim()) {
-    try {
-      if (typeof sessionStorage !== 'undefined') {
-        sessionStorage.setItem(ADMIN_SESSION_KEY, 'true');
-      }
-    } catch (e) {}
-    return true;
-  }
-  return false;
-}
-
-export function lockAdminSession() {
-  try {
-    if (typeof sessionStorage !== 'undefined') {
-      sessionStorage.removeItem(ADMIN_SESSION_KEY);
-    }
-  } catch (e) {}
-}
-
-// -------------------------------------------------------------
 // AI Provider Configuration & Generation Service
 // -------------------------------------------------------------
 
 export const DEFAULT_AI_CONFIG = {
   provider: 'gemini', // 'gemini' | 'openai' | 'custom'
   apiKey: '',         // Stored locally in localStorage / browser (never committed)
-  model: 'gemini-1.5-flash',
+  model: GEMINI_MODEL,
   customEndpoint: ''
 };
 
 export function getAiConfig() {
   try {
-    const raw = localStorage.getItem(AI_CONFIG_STORAGE_KEY);
+    const raw = localStorage.getItem(chatStorageKey(AI_CONFIG_STORAGE_KEY));
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed) {
@@ -772,7 +676,7 @@ export function setAiConfig(config) {
   try {
     const current = getAiConfig();
     const updated = { ...current, ...config };
-    localStorage.setItem(AI_CONFIG_STORAGE_KEY, JSON.stringify(updated));
+    localStorage.setItem(chatStorageKey(AI_CONFIG_STORAGE_KEY), JSON.stringify(updated));
     return updated;
   } catch (e) {
     console.warn('Failed to save AI config:', e);
@@ -791,8 +695,8 @@ export async function callCloudLlm(ragPrompt, config) {
 
   // 1. Google Gemini API
   if (provider === 'gemini') {
-    const targetModel = model || 'gemini-1.5-flash';
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${apiKey.trim()}`;
+    const targetModel = model || GEMINI_MODEL;
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent`;
 
     const payload = {
       contents: [
@@ -803,15 +707,13 @@ export async function callCloudLlm(ragPrompt, config) {
           ]
         }
       ],
-      generationConfig: {
-        temperature: 0.3,
-        maxOutputTokens: 800
-      }
+      generationConfig: { maxOutputTokens: 1600 }
     };
 
     const res = await fetch(url, {
+        signal: AbortSignal.timeout?.(12000),
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey.trim() },
       body: JSON.stringify(payload)
     });
 
@@ -822,14 +724,14 @@ export async function callCloudLlm(ragPrompt, config) {
     }
 
     const data = await res.json();
-    const candidate = data.candidates?.[0]?.content?.parts?.[0]?.text;
+    const candidate = data.candidates?.[0]?.content?.parts?.filter(part => !part.thought).map(part => part.text || '').join('');
     if (!candidate) throw new Error('No response text returned from Gemini API.');
     return candidate.trim();
   }
 
   // 2. OpenAI / Compatible endpoint
   if (provider === 'openai' || provider === 'custom') {
-    const endpoint = customEndpoint || 'https://api.openai.com/v1/chat/completions';
+    const endpoint = provider === 'custom' ? validateAiEndpoint(customEndpoint) : 'https://api.openai.com/v1/chat/completions';
     const targetModel = model || 'gpt-4o-mini';
 
     const payload = {
@@ -842,6 +744,8 @@ export async function callCloudLlm(ragPrompt, config) {
     };
 
     const res = await fetch(endpoint, {
+      signal: AbortSignal.timeout?.(12000),
+      redirect: 'error',
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -865,71 +769,47 @@ export async function callCloudLlm(ragPrompt, config) {
   throw new Error(`Unsupported AI provider: ${provider}`);
 }
 
+function validateAiEndpoint(endpoint) {
+  const url = new URL(endpoint);
+  const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (url.username || url.password || (url.protocol !== 'https:' && !(local && url.protocol === 'http:'))) {
+    throw new Error('Use an HTTPS endpoint or an HTTP loopback endpoint.');
+  }
+  return url.href;
+}
+
 /**
  * Dynamically resolves workout schedule queries (today, tomorrow, day after tomorrow, specific weekdays)
  */
-export function resolveWorkoutScheduleQuery(query) {
+export function resolveWorkoutScheduleQuery(query, date = new Date()) {
   const norm = normalizeQuery(query);
-  const scheduleWords = ['workout', 'routine', 'split', 'schedule', 'train', 'exercise', 'movement', 'plan'];
-  if (!scheduleWords.some(w => norm.includes(w))) {
-    return null;
-  }
-
+  if (!/\b(workouts?|routines?|splits?|schedule|train|exercises?|movements?|plan)\b/.test(norm)) return null;
   const state = getState();
-  const todayStr = getTodayDate();
-
-  let targetIndex = null;
-  let targetLabel = '';
-
-  if (norm.includes('day after tomorrow') || norm.includes('in 2 days') || norm.includes('2 days from now')) {
-    const targetDate = new Date(Date.now() + 2 * 86400000);
-    const targetDay = targetDate.getDay();
-    targetIndex = (targetDay + 6) % 7;
-    const weekdayName = targetDate.toLocaleDateString(undefined, { weekday: 'long' });
-    targetLabel = `The Day After Tomorrow (${weekdayName})`;
-  } else if (norm.includes('tomorrow') || norm.includes('tommrow') || norm.includes('tomorow') || norm.includes('tmrw')) {
-    const targetDate = new Date(Date.now() + 86400000);
-    const targetDay = targetDate.getDay();
-    targetIndex = (targetDay + 6) % 7;
-    const weekdayName = targetDate.toLocaleDateString(undefined, { weekday: 'long' });
-    targetLabel = `Tomorrow (${weekdayName})`;
-  } else if (norm.includes('today') || norm.includes('current')) {
-    const dayIndex = (new Date().getDay() + 6) % 7;
-    targetIndex = (state.ov && state.ov.d === todayStr)
-      ? (state.ov.i >= 0 ? state.ov.i : -1)
-      : (dayIndex <= 5 ? dayIndex : -1);
-    targetLabel = 'Today';
-  } else {
-    // Check specific weekdays
-    const weekdays = [
-      { name: 'monday', idx: 0 },
-      { name: 'tuesday', idx: 1 },
-      { name: 'wednesday', idx: 2 },
-      { name: 'thursday', idx: 3 },
-      { name: 'friday', idx: 4 },
-      { name: 'saturday', idx: 5 },
-      { name: 'sunday', idx: 6 }
-    ];
-    for (const w of weekdays) {
-      if (norm.includes(w.name)) {
-        targetIndex = w.idx;
-        targetLabel = w.name.charAt(0).toUpperCase() + w.name.slice(1);
-        break;
-      }
-    }
+  let target = date;
+  let label = 'Today';
+  if (/day after tomorrow|in 2 days|2 days from now/.test(norm)) {
+    target = dateWithOffset(date, 2);
+    label = `The Day After Tomorrow (${target.toLocaleDateString(undefined, { weekday: 'long' })})`;
+  } else if (/tomorrow|tommrow|tomorow|tmrw/.test(norm)) {
+    target = dateWithOffset(date, 1);
+    label = `Tomorrow (${target.toLocaleDateString(undefined, { weekday: 'long' })})`;
+  } else if (!/\b(today|current)\b/.test(norm)) {
+    const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const weekday = weekdays.findIndex(day => norm.includes(day.toLowerCase()));
+    if (weekday < 0) return null;
+    target = dateWithOffset(date, (weekday - date.getDay() + 7) % 7);
+    label = weekdays[weekday];
   }
 
-  if (targetIndex === null) return null;
-
-  if (targetIndex < 0 || targetIndex > 5 || !WORKOUT_SPLITS[targetIndex]) {
-    return `📅 **${targetLabel} is scheduled as a Rest Day.**\n\nRest and recovery are when hypertrophy occurs. Hit your protein targets and sleep well.\n*Tip: You can use "Override Split" on the Today tab if you wish to train.*`;
-  }
-
-  const split = WORKOUT_SPLITS[targetIndex];
-  const splitName = split[0];
-  const exercises = (split[1] || []).map(id => DEFAULT_EXERCISES[id]?.name || id);
-
-  return `🏋️ **${targetLabel}'s Scheduled Routine: ${splitName}**\n\n${exercises.map(name => `• **${name}**`).join('\n')}\n\n*Targeted movements for ${splitName}. Prepare to crush it!*`;
+  const isToday = getTodayDate(target) === getTodayDate(date);
+  const active = isToday ? state.a : null;
+  const workout = active?.exerciseIds ? [active.n || 'Workout', active.exerciseIds] : getScheduledWorkout(state, target);
+  if (!workout) return `**${label} is scheduled as a Rest Day.** You can choose a different workout on the Today tab.`;
+  const [name, planned] = workout;
+  const mods = state.x?.d === getTodayDate(target) ? state.x : null;
+  const exercises = [...new Set([...planned, ...(mods?.add || [])])].filter(id => !mods?.rm.includes(id));
+  return `**${label}'s Scheduled Routine: ${name}**\n\n${exercises.map(id =>
+    `• **${state.customExercises[id]?.name || DEFAULT_EXERCISES[id]?.name || id}**`).join('\n')}`;
 }
 
 /**
@@ -947,10 +827,10 @@ export function generateLocalRagResponse(query, retrievedChunks) {
 I am your dedicated hypertrophy and workout training companion, grounded directly in the IronLog app and your personal training data.
 
 Here is what I can help you with:
-• **Today's Workout**: Check your scheduled split (PPL, Upper/Lower, Arnold), exercises, target sets, and reps.
+• **Today's Workout**: Check your scheduled split (Push/Pull/Legs, Upper/Lower, Full Body), exercises, target sets, and reps.
 • **Progressive Overload**: Learn how IronLog calculates your next weight suggestions (+2.5 kg for compounds, +1 kg for isolations).
-• **Golden-Era Proportions**: Steve Reeves & John McCallum Grecian ratio targets (1.618 V-taper, arms, neck, calves).
-• **Muscle Recovery**: Recovery percentages (0–100%) and fatigue color statuses across 11 muscle groups.
+• **Golden-Era Proportions**: Explore height-based circumference targets in the Body tab.
+• **Muscle Recovery**: See time-based recovery estimates across 11 muscle groups.
 • **Rest Timer & Audio**: Web Audio harmonic chime synthesis and mobile haptic vibration.
 • **Cloud Sync & Offline**: Supabase backup, pgvector semantic search, and offline logging.
 
@@ -981,7 +861,7 @@ Ask me anything about your workouts, or tap one of the quick inquiry chips!`;
 
 export function getChatCache() {
   try {
-    const raw = localStorage.getItem(CACHE_STORAGE_KEY);
+    const raw = localStorage.getItem(chatStorageKey(CACHE_STORAGE_KEY));
     if (!raw) return { version: 2, entries: [] };
     const parsed = JSON.parse(raw);
     return Array.isArray(parsed.entries) ? parsed : { version: 2, entries: [] };
@@ -996,7 +876,7 @@ export function saveChatCache(cache) {
       cache.entries.sort((a, b) => (b.lastHitAt || 0) - (a.lastHitAt || 0));
       cache.entries = cache.entries.slice(0, MAX_CACHE_ENTRIES);
     }
-    localStorage.setItem(CACHE_STORAGE_KEY, JSON.stringify(cache));
+    localStorage.setItem(chatStorageKey(CACHE_STORAGE_KEY), JSON.stringify(cache));
   } catch (err) {
     console.warn('Failed to persist chat cache:', err);
   }
@@ -1079,7 +959,7 @@ export function putInCache(query, response, inScope = true, source = 'rag') {
 
 export function clearChatCache() {
   try {
-    localStorage.removeItem(CACHE_STORAGE_KEY);
+    localStorage.removeItem(chatStorageKey(CACHE_STORAGE_KEY));
   } catch (e) {}
 }
 
@@ -1102,7 +982,7 @@ export function getChatCacheStats() {
 
 export function getChatHistory() {
   try {
-    const raw = sessionStorage.getItem(HISTORY_STORAGE_KEY) || localStorage.getItem(HISTORY_STORAGE_KEY);
+    const raw = sessionStorage.getItem(chatStorageKey(HISTORY_STORAGE_KEY));
     if (!raw) return [];
     return JSON.parse(raw);
   } catch (e) {
@@ -1113,13 +993,13 @@ export function getChatHistory() {
 export function saveChatHistory(history) {
   try {
     const trimmed = history.slice(-40);
-    sessionStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(trimmed));
+    sessionStorage.setItem(chatStorageKey(HISTORY_STORAGE_KEY), JSON.stringify(trimmed));
   } catch (e) {}
 }
 
 export function clearChatHistory() {
   try {
-    sessionStorage.removeItem(HISTORY_STORAGE_KEY);
+    sessionStorage.removeItem(chatStorageKey(HISTORY_STORAGE_KEY));
   } catch (e) {}
 }
 
@@ -1189,10 +1069,10 @@ export async function askChatbot(query) {
 I am your dedicated hypertrophy and workout training companion, grounded directly in the IronLog app and your personal training data.
 
 Here is what I can help you with:
-• **Today's Workout**: Check your scheduled split (PPL, Upper/Lower, Arnold), exercises, target sets, and reps.
-• **Progressive Overload**: How IronLog calculates your next weight suggestions (+2.5 kg for compounds, +1 kg for isolations).
-• **Golden-Era Proportions**: Steve Reeves & John McCallum Grecian ratio targets (1.618 V-taper, arms, neck, calves).
-• **Muscle Recovery**: Recovery percentages (0–100%) and fatigue color statuses across 11 muscle groups.
+• **Today's Workout**: Check your scheduled split (Push/Pull/Legs, Upper/Lower, Full Body), exercises, target sets, and reps.
+• **Progressive Overload**: Use your previous logged weight to plan your next set.
+• **Golden-Era Proportions**: Explore height-based circumference targets in the Body tab.
+• **Muscle Recovery**: See time-based recovery estimates across 11 muscle groups.
 • **Rest Timer & Audio**: Web Audio harmonic chime synthesis and mobile haptic vibration.
 • **Cloud Sync & Offline**: Supabase backup, pgvector semantic search, and offline logging.
 
@@ -1204,8 +1084,14 @@ Ask me anything about your training, or tap one of the suggestion chips!`,
     };
   }
 
-  // 3. Check Similarity Cache
-  const cachedResult = findInCache(trimmed);
+  const schedule = resolveWorkoutScheduleQuery(trimmed);
+  if (schedule) return { response: schedule, cached: false, hits: 1, inScope: true, source: 'schedule' };
+
+  const owner = getLocalAccount();
+  const aiConfig = getAiConfig();
+  const useCloud = Boolean(aiConfig.apiKey && typeof navigator !== 'undefined' && navigator.onLine);
+  const cacheable = !useCloud && !/\b(my|mine|currently|recent|today|tomorrow|this week|this month)\b/i.test(trimmed);
+  const cachedResult = cacheable ? findInCache(trimmed) : null;
   if (cachedResult && cachedResult.entry.inScope) {
     return {
       response: cachedResult.entry.response,
@@ -1219,8 +1105,9 @@ Ask me anything about your training, or tap one of the suggestion chips!`,
   }
 
   // 3. RAG Retrieval Step: Retrieve relevant knowledge chunks (Supabase pgvector or local BM25)
-  const aiConfig = getAiConfig();
-  const retrievalResult = await retrieveHybridChunks(trimmed, aiConfig.apiKey, aiConfig.provider, 3);
+  const retrievalResult = useCloud
+    ? await retrieveHybridChunks(trimmed, aiConfig.apiKey, aiConfig.provider, 3)
+    : { chunks: retrieveRagChunks(trimmed), source: 'local-bm25' };
   const retrievedChunks = retrievalResult.chunks;
   const userContext = buildLiveUserContext();
   const ragPrompt = buildRagPrompt(trimmed, retrievedChunks, userContext);
@@ -1229,7 +1116,7 @@ Ask me anything about your training, or tap one of the suggestion chips!`,
   let generatedResponse = '';
   let source = retrievalResult.source === 'supabase-pgvector' ? 'rag-pgvector' : 'rag-local';
 
-  if (aiConfig.apiKey && aiConfig.apiKey.trim().length > 0) {
+  if (useCloud && owner === getLocalAccount()) {
     try {
       generatedResponse = await callCloudLlm(ragPrompt, aiConfig);
       source = `llm-${aiConfig.provider}+${retrievalResult.source}`;
@@ -1245,7 +1132,7 @@ Ask me anything about your training, or tap one of the suggestion chips!`,
   }
 
   // 5. Store in Similarity Cache for instant future retrieval
-  putInCache(trimmed, generatedResponse, true, source);
+  if (cacheable && owner === getLocalAccount()) putInCache(trimmed, generatedResponse, true, source);
 
   return {
     response: generatedResponse,
@@ -1284,24 +1171,39 @@ export function toggleChat(forceState = null) {
   }
 }
 
-export async function sendChatMessage(customText = null) {
-  const inputEl = document.getElementById('chat-input-field');
-  const query = customText || (inputEl ? inputEl.value : '');
-  if (!query || !query.trim()) return;
+let pendingAnswer = null;
 
+export function refreshChatForAccount() {
+  pendingAnswer = null;
+  toggleChat(false);
+  renderMessagesList();
+  updateCacheBadge();
+}
+
+export async function sendChatMessage(customText = null) {
+  if (pendingAnswer) return;
+  const inputEl = document.getElementById('chat-input-field');
+  const query = (customText || inputEl?.value || '').trim();
+  if (!query) return;
+  const answer = Symbol();
+  pendingAnswer = answer;
   if (inputEl && !customText) inputEl.value = '';
 
   const history = getChatHistory();
-  const userMsg = { sender: 'user', text: query.trim(), timestamp: Date.now() };
-  history.push(userMsg);
+  history.push({ sender: 'user', text: query, timestamp: Date.now() });
   saveChatHistory(history);
   renderMessagesList();
   scrollChatToBottom();
   showTypingIndicator();
 
-  // Run through RAG pipeline & similarity cache
-  const result = await askChatbot(query.trim());
-
+  let result;
+  try {
+    result = await askChatbot(query);
+  } catch (err) {
+    result = { response: 'The assistant could not answer that question. Try again.', source: 'error' };
+  }
+  if (pendingAnswer !== answer) return;
+  pendingAnswer = null;
   removeTypingIndicator();
 
   const botMsg = {
@@ -1330,15 +1232,15 @@ function renderMessagesList() {
   if (history.length === 0) {
     const aiConfig = getAiConfig();
     const modelBadge = aiConfig.apiKey 
-      ? `<span class="chat-guard-pill" style="background:rgba(16,185,129,0.15);color:#10b981">AI Cloud: ${aiConfig.provider} (${aiConfig.model || 'active'})</span>` 
+      ? `<span class="chat-guard-pill" style="background:rgba(16,185,129,0.15);color:#10b981">AI Cloud: ${escapeHtml(aiConfig.provider)} (${escapeHtml(aiConfig.model || 'active')})</span>`
       : `<span class="chat-guard-pill" style="background:rgba(228,83,26,0.15);color:var(--ac)">RAG Engine: Local Offline</span>`;
 
     container.innerHTML = `
       <div class="chat-welcome">
         <div class="chat-welcome-icon">${ICONS.bot || '🤖'}</div>
-        <h3>IronLog AI Coach (RAG)</h3>
+        <h3>Training assistant</h3>
         <div style="margin-bottom:8px">${modelBadge}</div>
-        <p class="mu-sm">Retrieval-Augmented Assistant grounded exclusively in your IronLog training logs, routines, progressive overload, and Golden-Era aesthetic targets.</p>
+        <p class="mu-sm">Ask about your workout plan, exercise form, or training progress.</p>
         
         <div class="chat-suggestions-title">Quick Inquiries:</div>
         <div class="chat-suggestions-grid">
@@ -1453,179 +1355,39 @@ function formatBotMessage(text) {
   return formatted;
 }
 
-function showModalDialog(html) {
-  if (window.IronLog && typeof window.IronLog.openModal === 'function') {
-    window.IronLog.openModal(html);
-    return;
-  }
-  const md = document.getElementById('md');
-  const mb = document.getElementById('mb');
-  if (md && mb) {
-    mb.innerHTML = html;
-    md.style.display = 'flex';
-    setTimeout(() => md.classList.add('show'), 10);
-  }
-}
-
-/**
- * Open Admin Unlock Modal
- */
-export function openAdminUnlockModal() {
-  const html = `
-    <div class="c" style="max-width:380px;margin:auto">
-      <div class="r sb" style="margin-bottom:12px">
-        <div class="r" style="gap:6px;align-items:center">
-          <h3>🔐 Admin Authentication</h3>
-        </div>
-        <button class="icon-btn sm" onclick="IronLog.closeModal()">${ICONS.close || '✕'}</button>
-      </div>
-      <p class="mu-sm">
-        API Key configuration and Cloud AI settings are restricted to the <b>IronLog Administrator</b>.
-      </p>
-
-      <label style="margin-top:8px">Admin Master Passcode</label>
-      <input 
-        id="admin_pass_input" 
-        type="password" 
-        placeholder="Enter Admin Master Passcode..." 
-        autocomplete="current-password"
-        onkeydown="if(event.key==='Enter') IronLogChat.unlockAdmin()"
-      >
-      <div class="mu-sm" style="font-size:11px;margin-top:4px">
-        Default passcode: <code>ironlog-admin-2026</code> (changeable once unlocked).
-      </div>
-
-      <div class="r" style="gap:8px;margin-top:16px">
-        <button class="g" style="flex:1" onclick="IronLogChat.unlockAdmin()">Unlock Admin Settings</button>
-        <button class="g" onclick="IronLog.closeModal()">Cancel</button>
-      </div>
-    </div>
-  `;
-
-  showModalDialog(html);
-}
-
-/**
- * Open AI & RAG Configuration Modal (Admin Mode Only, Write-Only Key)
- */
 export function openAiConfigModal() {
-  if (!isAdminSession()) {
-    openAdminUnlockModal();
-    return;
-  }
-
   const current = getAiConfig();
-  const hasKey = !!(current.apiKey && current.apiKey.trim().length > 0);
-
+  const hasKey = Boolean(current.apiKey);
   const html = `
-    <div class="c" style="max-width:440px;margin:auto">
-      <div class="r sb" style="margin-bottom:12px">
-        <div class="r" style="gap:6px;align-items:center">
-          <h3>AI & RAG Coach Settings</h3>
-          <span class="chat-guard-pill" style="background:rgba(16,185,129,0.15);color:#10b981">Admin Mode</span>
-        </div>
-        <button class="icon-btn sm" onclick="IronLog.closeModal()">${ICONS.close || '✕'}</button>
-      </div>
-      <p class="mu-sm">Configure your AI model. IronLog uses RAG (Retrieval-Augmented Generation) to ground the AI in your live workouts and exercise database.</p>
-
-      <label>AI Provider</label>
-      <select id="ai_provider" onchange="IronLogChat.onProviderChange(this.value)">
-        <option value="gemini" ${current.provider === 'gemini' ? 'selected' : ''}>Google Gemini (Recommended & Free tier)</option>
-        <option value="openai" ${current.provider === 'openai' ? 'selected' : ''}>OpenAI (GPT-4o-mini)</option>
-        <option value="custom" ${current.provider === 'custom' ? 'selected' : ''}>Custom / OpenRouter / Local</option>
-      </select>
-
-      <label style="margin-top:10px">API Key (Write-Only • Masked for Security)</label>
-      ${hasKey ? `
-        <div style="background:var(--bg);padding:8px 10px;border-radius:var(--radius-sm);margin-bottom:6px;display:flex;align-items:center;justify-content:space-between">
-          <div>
-            <div style="color:#10b981;font-weight:700;font-size:12px">●●●●●●●●●●●● Active API Key Saved</div>
-            <div class="mu-sm" style="font-size:10px">Write-only security: Key cannot be viewed or copied from the UI</div>
-          </div>
-          <button type="button" class="sm g" style="padding:2px 8px;font-size:11px" onclick="IronLogChat.removeApiKey()">Remove Key</button>
-        </div>
-      ` : `
-        <div class="mu-sm" style="font-size:11px;margin-bottom:6px">⚪ No API key currently configured (Using local offline RAG engine)</div>
-      `}
-      <input 
-        id="ai_api_key" 
-        type="password" 
-        placeholder="${hasKey ? 'Type new key to overwrite (leave blank to keep current)' : 'Enter your Google Gemini or OpenAI API Key...'}" 
-        value=""
-        autocomplete="new-password"
-        spellcheck="false"
-        oncopy="return false"
-        oncut="return false"
-      >
-      <div class="mu-sm" style="font-size:11px;margin-top:2px">
-        🔒 Security enforced: Even in admin view, keys cannot be copied or inspected.
-      </div>
-
-      <label style="margin-top:10px">Model Name</label>
-      <input 
-        id="ai_model" 
-        type="text" 
-        placeholder="gemini-1.5-flash or gpt-4o-mini" 
-        value="${escapeHtml(current.model || (current.provider === 'gemini' ? 'gemini-1.5-flash' : 'gpt-4o-mini'))}"
-      >
-
-      <div id="ai_custom_box" style="display:${current.provider === 'custom' ? 'block' : 'none'};margin-top:8px">
-        <label>Custom Endpoint URL</label>
-        <input 
-          id="ai_custom_endpoint" 
-          type="text" 
-          placeholder="https://openrouter.ai/api/v1/chat/completions" 
-          value="${escapeHtml(current.customEndpoint || '')}"
-        >
-      </div>
-
-      <div style="background:var(--bg);padding:10px;border-radius:var(--radius-sm);margin:14px 0">
-        <div style="font-size:12px;font-weight:700">RAG Engine: Hybrid Vector + BM25</div>
-        <div class="mu-sm" style="font-size:11px;margin-top:2px">
-          • Online: Supabase pgvector semantic search (if set up)<br>
-          • Offline: In-memory BM25 retrieval (100% offline)
-        </div>
-      </div>
-
-      <div style="margin:12px 0">
-        <button 
-          id="btn_sync_pgvector"
-          type="button" 
-          class="g sm" 
-          style="width:100%;font-size:12px" 
-          onclick="IronLogChat.handleSyncCorpus()"
-        >
-          ⚡ Sync & Embed Corpus to Supabase pgvector
-        </button>
-      </div>
-
-      <!-- Admin Passcode Management -->
-      <details style="margin:12px 0;background:var(--bg);padding:8px 10px;border-radius:var(--radius-sm)">
-        <summary style="font-size:12px;font-weight:600;cursor:pointer">Admin Security Settings</summary>
-        <div style="margin-top:8px">
-          <label style="font-size:11px">Change Admin Master Passcode</label>
-          <div class="r" style="gap:6px;margin-top:4px">
-            <input 
-              id="new_admin_passcode" 
-              type="password" 
-              placeholder="Min 6 characters..." 
-              style="flex:1"
-            >
-            <button class="sm g" type="button" onclick="IronLogChat.updateAdminPasscode()">Update</button>
-          </div>
-          <div class="mu-sm" style="font-size:10px;margin-top:4px">Default was: <code>ironlog-admin-2026</code></div>
-        </div>
-      </details>
-
-      <div class="r" style="gap:8px;margin-top:14px">
-        <button class="g" style="flex:1" onclick="IronLogChat.saveSettings()">Save AI Settings</button>
-        <button class="g" type="button" onclick="IronLogChat.lockAdmin()" title="Lock Admin Session">Lock Admin</button>
-        <button class="g" onclick="IronLog.closeModal()">Cancel</button>
-      </div>
+    <div class="r sb">
+      <h2>Assistant settings</h2>
+      <button class="icon-btn" aria-label="Close settings" onclick="IronLog.closeModal()">${ICONS.close}</button>
     </div>
+    <p class="mu">The assistant works offline by default. If you add an API key, questions and relevant profile and training details are sent to the provider you select.</p>
+    <form onsubmit="event.preventDefault(); IronLogChat.saveSettings()">
+      <label for="ai_provider">AI provider</label>
+      <select id="ai_provider" onchange="IronLogChat.onProviderChange(this.value)">
+        <option value="gemini" ${current.provider === 'gemini' ? 'selected' : ''}>Google Gemini</option>
+        <option value="openai" ${current.provider === 'openai' ? 'selected' : ''}>OpenAI</option>
+        <option value="custom" ${current.provider === 'custom' ? 'selected' : ''}>OpenAI-compatible endpoint</option>
+      </select>
+      <label for="ai_api_key">Personal API key</label>
+      <input id="ai_api_key" type="password" placeholder="${hasKey ? 'Leave blank to keep your key' : 'Optional'}" autocomplete="off">
+      <p class="mu-sm">Your key is stored in this browser. Use this option on a device you trust.</p>
+      <label for="ai_model">Model name</label>
+      <input id="ai_model" value="${escapeHtml(current.model)}">
+      <div id="ai_custom_box" ${current.provider === 'custom' ? '' : 'hidden'}>
+        <label for="ai_custom_endpoint">Endpoint URL</label>
+        <input id="ai_custom_endpoint" type="url" placeholder="https://example.com/v1/chat/completions" value="${escapeHtml(current.customEndpoint)}">
+      </div>
+      <div class="data-actions" style="margin-top:14px">
+        <button type="submit">Save settings</button>
+        ${hasKey ? '<button type="button" class="g" onclick="IronLogChat.removeApiKey()">Remove key</button>' : ''}
+        ${isCorpusAdmin() ? '<button type="button" class="g" id="btn_sync_pgvector" onclick="IronLogChat.handleSyncCorpus()">Update shared search index</button>' : ''}
+      </div>
+    </form>
   `;
-
-  showModalDialog(html);
+  window.IronLog.openModal(html);
 }
 
 /**
@@ -1641,7 +1403,6 @@ export function mountChatWidget() {
   fab.setAttribute('aria-label', 'Open IronLog AI Coach Chat');
   fab.innerHTML = `
     <span class="chat-fab-icon">${ICONS.bot || ICONS.chat || '🤖'}</span>
-    <span class="chat-fab-badge">RAG</span>
   `;
   fab.onclick = () => toggleChat();
 
@@ -1712,87 +1473,38 @@ if (typeof window !== 'undefined') {
     send: () => sendChatMessage(),
     askQuick: (q) => sendChatMessage(q),
     openSettings: () => openAiConfigModal(),
-    unlockAdmin: () => {
-      const input = document.getElementById('admin_pass_input');
-      const val = (input ? input.value : '').trim();
-      if (verifyAdminPasscode(val)) {
-        if (window.IronLog && window.IronLog.showToast) {
-          window.IronLog.showToast('✅ Admin session unlocked!');
-        }
-        openAiConfigModal();
-      } else {
-        if (window.IronLog && window.IronLog.showToast) {
-          window.IronLog.showToast('❌ Invalid Admin Passcode.');
-        }
-        if (input) {
-          input.value = '';
-          input.focus();
-        }
-      }
-    },
-    lockAdmin: () => {
-      lockAdminSession();
-      if (window.IronLog && window.IronLog.closeModal) window.IronLog.closeModal();
-      if (window.IronLog && window.IronLog.showToast) {
-        window.IronLog.showToast('🔒 Admin session locked.');
-      }
-    },
     removeApiKey: () => {
-      if (!isAdminSession()) return;
       setAiConfig({ apiKey: '' });
-      if (window.IronLog && window.IronLog.showToast) {
-        window.IronLog.showToast('API Key removed.');
-      }
+      window.IronLog.showToast('API key removed.');
       openAiConfigModal();
     },
-    updateAdminPasscode: () => {
-      if (!isAdminSession()) return;
-      const input = document.getElementById('new_admin_passcode');
-      const val = (input ? input.value : '').trim();
-      try {
-        setAdminPasscode(val);
-        if (window.IronLog && window.IronLog.showToast) {
-          window.IronLog.showToast('✅ Admin master passcode updated!');
-        }
-        if (input) input.value = '';
-      } catch (err) {
-        if (window.IronLog && window.IronLog.showToast) {
-          window.IronLog.showToast(`Error: ${err.message}`);
-        }
-      }
-    },
-    onProviderChange: (val) => {
-      const customBox = document.getElementById('ai_custom_box');
-      const modelInput = document.getElementById('ai_model');
-      if (customBox) customBox.style.display = val === 'custom' ? 'block' : 'none';
-      if (modelInput) {
-        if (val === 'gemini') modelInput.value = 'gemini-1.5-flash';
-        else if (val === 'openai') modelInput.value = 'gpt-4o-mini';
-      }
+    onProviderChange: (provider) => {
+      const box = document.getElementById('ai_custom_box');
+      const model = document.getElementById('ai_model');
+      const key = document.getElementById('ai_api_key');
+      box.hidden = provider !== 'custom';
+      model.value = provider === 'gemini' ? GEMINI_MODEL : provider === 'openai' ? 'gpt-4o-mini' : '';
+      key.placeholder = 'Enter your key for this provider';
     },
     saveSettings: () => {
-      if (!isAdminSession()) {
-        if (window.IronLog && window.IronLog.showToast) {
-          window.IronLog.showToast('Admin authorization required.');
-        }
-        return;
-      }
-      const provider = (document.getElementById('ai_provider') || {}).value || 'gemini';
-      const enteredKey = ((document.getElementById('ai_api_key') || {}).value || '').trim();
+      const provider = document.getElementById('ai_provider').value;
+      const enteredKey = document.getElementById('ai_api_key').value.trim();
       const current = getAiConfig();
-      // If user typed a new key, overwrite. If left blank, preserve existing key!
-      const apiKey = enteredKey !== '' ? enteredKey : (current.apiKey || '');
-      const model = (document.getElementById('ai_model') || {}).value || 'gemini-1.5-flash';
-      const customEndpoint = (document.getElementById('ai_custom_endpoint') || {}).value || '';
-
-      setAiConfig({ provider, apiKey, model, customEndpoint });
-      if (window.IronLog && window.IronLog.closeModal) window.IronLog.closeModal();
-      if (window.IronLog && window.IronLog.showToast) {
-        window.IronLog.showToast('AI Coach settings updated!');
+      const model = document.getElementById('ai_model').value.trim();
+      try {
+        const endpoint = provider === 'custom'
+          ? validateAiEndpoint(document.getElementById('ai_custom_endpoint').value.trim()) : '';
+        const sameProvider = provider === current.provider && (provider !== 'custom' || endpoint === current.customEndpoint);
+        setAiConfig({ provider, apiKey: enteredKey || (sameProvider ? current.apiKey : ''), model, customEndpoint: endpoint });
+        window.IronLog.closeModal();
+        window.IronLog.showToast('Assistant settings saved.');
+        renderMessagesList();
+      } catch (err) {
+        window.IronLog.showToast(err.message || 'Could not save assistant settings.');
       }
-      renderMessagesList();
     },
     clearChat: () => {
+      pendingAnswer = null;
       clearChatHistory();
       renderMessagesList();
     },
@@ -1804,15 +1516,16 @@ if (typeof window !== 'undefined') {
       }
     },
     handleSyncCorpus: async () => {
-      if (!isAdminSession()) {
+      if (!isCorpusAdmin()) {
         if (window.IronLog && window.IronLog.showToast) {
           window.IronLog.showToast('Admin authorization required.');
         }
         return;
       }
       const enteredKey = ((document.getElementById('ai_api_key') || {}).value || '').trim();
-      const apiKey = enteredKey || getAiConfig().apiKey;
-      const provider = (document.getElementById('ai_provider') || {}).value || getAiConfig().provider;
+      const config = getAiConfig();
+      const provider = document.getElementById('ai_provider').value;
+      const apiKey = enteredKey || (provider === config.provider ? config.apiKey : '');
       const btn = document.getElementById('btn_sync_pgvector');
 
       if (!apiKey) {

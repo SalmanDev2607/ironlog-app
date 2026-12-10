@@ -3,8 +3,8 @@
 import { getState } from './state.js';
 
 let restTimerInterval = null;
-let restTimeRemaining = 0;
-let restTotalDuration = 90;
+let restDeadline = 0;
+let pausedSeconds = 0;
 let isRestPaused = false;
 let onRestTickCallback = null;
 let onRestCompleteCallback = null;
@@ -20,7 +20,7 @@ function getAudioContext() {
     }
   }
   if (audioCtx && audioCtx.state === 'suspended') {
-    audioCtx.resume();
+    audioCtx.resume().catch(() => {});
   }
   return audioCtx;
 }
@@ -77,88 +77,71 @@ export function triggerHaptic(pattern = [200, 80, 200]) {
   }
 }
 
-/**
- * Start or reset the rest timer
- */
-export function startRestTimer(seconds, onTick, onComplete) {
+function tickRestTimer() {
+  const remaining = getRestTimeRemaining();
+  onRestTickCallback?.(remaining);
+  if (remaining > 0) return;
+  const callback = onRestCompleteCallback;
   stopRestTimer();
-  restTotalDuration = seconds || getState().restTimerDuration || 90;
-  restTimeRemaining = restTotalDuration;
-  isRestPaused = false;
-  onRestTickCallback = onTick;
-  onRestCompleteCallback = onComplete;
-
-  // First callback immediately
-  if (onRestTickCallback) {
-    onRestTickCallback(restTimeRemaining, restTotalDuration);
-  }
-
-  restTimerInterval = setInterval(() => {
-    if (isRestPaused) return;
-
-    restTimeRemaining--;
-    if (onRestTickCallback) {
-      onRestTickCallback(restTimeRemaining, restTotalDuration);
-    }
-
-    if (restTimeRemaining <= 0) {
-      stopRestTimer();
-      playChime();
-      triggerHaptic([250, 100, 250, 100, 400]);
-      if (onRestCompleteCallback) {
-        onRestCompleteCallback();
-      }
-    }
-  }, 1000);
+  playChime();
+  triggerHaptic([250, 100, 250, 100, 400]);
+  callback?.();
 }
 
-/**
- * Pause or resume rest timer
- */
+export function startRestTimer(seconds, onTick, onComplete) {
+  stopRestTimer();
+  const duration = Number.isFinite(seconds) && seconds > 0 ? seconds : 90;
+  restDeadline = Date.now() + duration * 1000;
+  onRestTickCallback = onTick;
+  onRestCompleteCallback = onComplete;
+  // Unlock audio during the tap that starts the timer.
+  if (getState().soundEnabled) {
+    try { getAudioContext(); } catch (err) { console.warn('Timer audio unavailable:', err); }
+  }
+  restTimerInterval = setInterval(() => {
+    if (!isRestPaused) tickRestTimer();
+  }, 250);
+  tickRestTimer();
+}
+
 export function togglePauseRestTimer() {
+  if (!isRestTimerRunning()) return false;
+  if (isRestPaused) restDeadline = Date.now() + pausedSeconds * 1000;
+  else pausedSeconds = getRestTimeRemaining();
   isRestPaused = !isRestPaused;
   return isRestPaused;
 }
 
-/**
- * Add or subtract seconds to current rest timer
- */
 export function adjustRestTimer(deltaSeconds) {
-  if (restTimerInterval) {
-    restTimeRemaining = Math.max(0, restTimeRemaining + deltaSeconds);
-    restTotalDuration = Math.max(restTimeRemaining, restTotalDuration + deltaSeconds);
-    if (onRestTickCallback) {
-      onRestTickCallback(restTimeRemaining, restTotalDuration);
-    }
-  }
+  if (!isRestTimerRunning()) return;
+  if (isRestPaused) pausedSeconds = Math.max(0, pausedSeconds + deltaSeconds);
+  else restDeadline += deltaSeconds * 1000;
+  tickRestTimer();
 }
 
-/**
- * Stop and dismiss rest timer
- */
 export function stopRestTimer() {
-  if (restTimerInterval) {
-    clearInterval(restTimerInterval);
-    restTimerInterval = null;
-  }
-  restTimeRemaining = 0;
+  clearInterval(restTimerInterval);
+  restTimerInterval = null;
+  restDeadline = 0;
+  pausedSeconds = 0;
   isRestPaused = false;
+  onRestTickCallback = null;
+  onRestCompleteCallback = null;
 }
 
 export function isRestTimerRunning() {
   return restTimerInterval !== null;
 }
 
+export function isRestTimerPaused() {
+  return isRestPaused;
+}
+
 export function getRestTimeRemaining() {
-  return restTimeRemaining;
+  return isRestPaused ? pausedSeconds : Math.max(0, Math.ceil((restDeadline - Date.now()) / 1000));
 }
 
-/**
- * Formats seconds into M:SS string
- */
 export function formatTime(seconds) {
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
-  return `${mins}:${secs.toString().padStart(2, '0')}`;
+  const total = Math.max(0, Math.floor(seconds));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
-
