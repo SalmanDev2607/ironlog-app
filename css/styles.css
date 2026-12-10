@@ -1113,6 +1113,7 @@ body { max-width: 760px; }
 .auth-card .link-btn { background: none; color: var(--tx); padding: 10px 0; text-decoration: underline; }
 .auth-card .link-btn:hover { color: var(--ac); }
 .form-error { padding: 9px 12px; border-radius: var(--radius-sm); background: var(--rd-bg); color: var(--rd); }
+.auth-card input[aria-invalid="true"], #fp_email[aria-invalid="true"] { border-color: var(--rd); }
 
 .workout-hero {
   padding: clamp(16px, 4vw, 26px);

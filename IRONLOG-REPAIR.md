@@ -17,6 +17,7 @@ The production site is [IronLog on GitHub Pages](https://salmandev2607.github.io
 
 ## Verification
 
+- A follow-up to the live sign-in screenshot separates account autofill from training inputs, gives invalid email addresses an inline error, and adds a clear way back to the local log from the sign-in dialog. Chrome checks covered entering `75.0` in both sign-in and password reset.
 - `npm test` passes the state and sync regressions, authentication callback regressions, assistant tests, and standalone JavaScript compilation.
 - Chrome tests at mobile and desktop widths covered guest logging, zero-weight sets, rest timer pause, reload and finish, exercise filtering and focus, safe custom exercise names, JSON and CSV downloads, standalone startup, and offline reload of the installed PWA.
 - The browser tests used a simulated Supabase backend to cover email sign-in, manual sync, switching accounts on one device, retaining an active workout on sign-out, and the password recovery callback. Real email delivery, Google OAuth, and database policies still require the production Supabase project.

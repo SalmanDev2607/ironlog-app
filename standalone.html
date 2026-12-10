@@ -1132,6 +1132,7 @@ body { max-width: 760px; }
 .auth-card .link-btn { background: none; color: var(--tx); padding: 10px 0; text-decoration: underline; }
 .auth-card .link-btn:hover { color: var(--ac); }
 .form-error { padding: 9px 12px; border-radius: var(--radius-sm); background: var(--rd-bg); color: var(--rd); }
+.auth-card input[aria-invalid="true"], #fp_email[aria-invalid="true"] { border-color: var(--rd); }
 
 .workout-hero {
   padding: clamp(16px, 4vw, 26px);
@@ -5420,7 +5421,7 @@ function renderQuickWeightWidget() {
           <div class="mu-sm">Last: ${displayVal} ${unit}</div>
         </div>
       </div>
-      <form class="r" style="margin-top:10px" onsubmit="event.preventDefault(); IronLog.saveQuickWeight()">
+      <form class="r" style="margin-top:10px" autocomplete="off" onsubmit="event.preventDefault(); IronLog.saveQuickWeight()">
         <input id="quickWeightInput" aria-label="Today’s weight in ${unit}" type="number" min="0.01" step="any" inputmode="decimal" required
                placeholder="${displayVal}" value="${displayVal}" style="flex:1">
         <button type="submit">Save</button>
@@ -5440,11 +5441,13 @@ function renderAuthFields() {
       <button type="button" id="tab_signup" class="auth-tab ${signingUp ? 'active' : ''}" aria-pressed="${signingUp}" onclick="IronLog.switchAuthTab('signup')">Create account</button>
     </div>
     <p id="auth_error" class="form-error" role="alert" hidden></p>
-    <form onsubmit="event.preventDefault(); IronLog.submitAuth()">
+    <form name="ironlog-auth" novalidate oninput="IronLog.clearAuthError()" onsubmit="event.preventDefault(); IronLog.submitAuth()">
       <label for="auth_email">Email address</label>
-      <input id="auth_email" type="email" placeholder="you@example.com" autocomplete="email" required>
+      <input id="auth_email" name="username" type="email" placeholder="you@example.com" autocomplete="section-ironlog-auth username"
+             autocapitalize="none" spellcheck="false" aria-describedby="auth_error" required>
       <label for="auth_password">Password</label>
-      <input id="auth_password" type="password" autocomplete="${signingUp ? 'new-password' : 'current-password'}" required>
+      <input id="auth_password" name="password" type="password" autocomplete="section-ironlog-auth ${signingUp ? 'new-password' : 'current-password'}"
+             aria-describedby="auth_error" required>
       <button id="auth_submit_btn" class="w" type="submit">${signingUp ? 'Create account' : 'Sign in'}</button>
     </form>
     <button type="button" id="forgotButton" class="link-btn" ${signingUp ? 'hidden' : ''} onclick="IronLog.handleForgotPassword()">Forgot password?</button>
@@ -5452,6 +5455,15 @@ function renderAuthFields() {
       ${ICONS.google}<span>Continue with Google</span>
     </button>
   `;
+}
+
+function showFormError(box, message, field) {
+  box.textContent = message;
+  box.hidden = false;
+  if (field) {
+    field.setAttribute('aria-invalid', 'true');
+    field.focus();
+  }
 }
 
 function renderAuthLandingView() {
@@ -7073,7 +7085,7 @@ window.IronLog = {
     IronLog.currentAuthTab = initialTab;
     openModal(`<h2>Cloud backup</h2><p class="mu">Sign in to access your training across devices.</p>
       <div class="auth-card">${renderAuthFields()}</div>
-      <button class="g w" style="margin-top:12px" onclick="IronLog.closeModal()">Close</button>`);
+      <button class="g w" style="margin-top:12px" onclick="IronLog.closeModal()">Continue on this device</button>`);
   },
 
   enterAsGuest() {
@@ -7089,22 +7101,34 @@ window.IronLog = {
       $(id)?.classList.toggle('active', active);
       $(id)?.setAttribute('aria-pressed', String(active));
     }
-    $('auth_password')?.setAttribute('autocomplete', signingUp ? 'new-password' : 'current-password');
+    $('auth_password')?.setAttribute('autocomplete', `section-ironlog-auth ${signingUp ? 'new-password' : 'current-password'}`);
     if ($('auth_submit_btn')) $('auth_submit_btn').textContent = signingUp ? 'Create account' : 'Sign in';
     if ($('forgotButton')) $('forgotButton').hidden = signingUp;
+    IronLog.clearAuthError();
+  },
+
+  clearAuthError() {
     if ($('auth_error')) $('auth_error').hidden = true;
+    $('auth_email')?.removeAttribute('aria-invalid');
+    $('auth_password')?.removeAttribute('aria-invalid');
   },
 
   async submitAuth() {
-    const email = $('auth_email')?.value.trim();
-    const password = $('auth_password')?.value;
+    const emailField = $('auth_email');
+    const passwordField = $('auth_password');
     const errorBox = $('auth_error');
     const button = $('auth_submit_btn');
-    if (button?.disabled || !email || !password) return;
+    if (!button || button.disabled) return;
+    IronLog.clearAuthError();
+    if (!emailField.validity.valid) {
+      showFormError(errorBox, 'Enter a valid email address.', emailField);
+      return;
+    }
+    const email = emailField.value.trim();
+    const password = passwordField.value;
     const signingUp = IronLog.currentAuthTab === 'signup';
-    if (signingUp && password.length < 6) {
-      errorBox.textContent = 'Use at least 6 characters for your password.';
-      errorBox.hidden = false;
+    if (!password || (signingUp && password.length < 6)) {
+      showFormError(errorBox, signingUp ? 'Use at least 6 characters for your password.' : 'Enter your password.', passwordField);
       return;
     }
     button.disabled = true;
@@ -7121,8 +7145,7 @@ window.IronLog = {
         closeModal();
       }
     } catch (err) {
-      errorBox.textContent = authErrorMessage(err);
-      errorBox.hidden = false;
+      showFormError(errorBox, authErrorMessage(err));
     } finally {
       button.disabled = false;
       button.textContent = signingUp ? 'Create account' : 'Sign in';
@@ -7137,11 +7160,12 @@ window.IronLog = {
       <p class="mu-sm" style="margin-bottom:16px">
         Enter your email address and we'll send you a link to reset your password.
       </p>
-      <div id="fp_error" style="display:none;color:var(--rd);font-size:13px;margin-bottom:10px;padding:8px;background:rgba(239,68,68,0.1);border-radius:6px"></div>
+      <p id="fp_error" class="form-error" role="alert" hidden></p>
       <div id="fp_success" style="display:none;color:#4caf50;font-size:13px;margin-bottom:10px;padding:10px 12px;background:rgba(76,175,80,0.1);border-radius:6px;line-height:1.5"></div>
-      <form onsubmit="event.preventDefault(); IronLog.submitForgotPassword()">
+      <form name="ironlog-password-reset" novalidate onsubmit="event.preventDefault(); IronLog.submitForgotPassword()">
         <label for="fp_email">Email address</label>
-        <input id="fp_email" type="email" placeholder="you@example.com" autocomplete="email" required>
+        <input id="fp_email" name="email" type="email" placeholder="you@example.com" autocomplete="section-ironlog-reset email"
+               autocapitalize="none" spellcheck="false" aria-describedby="fp_error" required>
         <button id="fp_btn" class="w" style="margin-top:14px" type="submit">Send reset link</button>
       </form>
       <button class="g" style="width:100%;margin-top:8px" onclick="IronLog.openAuthModal('signin')">
@@ -7152,24 +7176,26 @@ window.IronLog = {
   },
 
   async submitForgotPassword() {
-    const email = ($('fp_email')?.value || '').trim();
+    const emailField = $('fp_email');
     const errBox = $('fp_error');
     const successBox = $('fp_success');
     const btn = $('fp_btn');
 
-    if (btn?.disabled) return;
-    if (!email) {
-      if (errBox) { errBox.textContent = 'Please enter your email address.'; errBox.style.display = 'block'; }
+    if (!btn || btn.disabled) return;
+    if (!emailField.validity.valid) {
+      showFormError(errBox, 'Enter a valid email address.', emailField);
       return;
     }
 
     try {
-      if (btn) { btn.disabled = true; btn.textContent = 'Sending...'; }
-      if (errBox) errBox.style.display = 'none';
+      btn.disabled = true;
+      btn.textContent = 'Sending…';
+      errBox.hidden = true;
+      emailField.removeAttribute('aria-invalid');
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem('il_awaiting_password_reset', 'true');
       }
-      await resetPasswordForEmail(email);
+      await resetPasswordForEmail(emailField.value.trim());
       if (successBox) {
         successBox.textContent = 'Check your email for a password reset link. It may be in your spam folder.';
         successBox.style.display = 'block';
@@ -7179,7 +7205,7 @@ window.IronLog = {
       if (typeof localStorage !== 'undefined') {
         localStorage.removeItem('il_awaiting_password_reset');
       }
-      if (errBox) { errBox.textContent = authErrorMessage(err); errBox.style.display = 'block'; }
+      showFormError(errBox, authErrorMessage(err));
     } finally {
       if (btn && btn.style.display !== 'none') { btn.disabled = false; btn.textContent = 'Send Reset Link'; }
     }
@@ -7238,14 +7264,14 @@ window.IronLog = {
     const button = $('googleButton');
     if (button?.disabled) return;
     if (button) button.disabled = true;
+    IronLog.clearAuthError();
     try {
       await signInWithGoogle();
     } catch (err) {
       const message = authErrorMessage(err);
       const errorBox = $('auth_error');
       if (errorBox) {
-        errorBox.textContent = message;
-        errorBox.hidden = false;
+        showFormError(errorBox, message);
       } else {
         showToast(message);
       }
