@@ -1189,6 +1189,8 @@ body { max-width: 760px; }
 .data-actions { display: flex; gap: 8px; flex-wrap: wrap; }
 .exercise-filters { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .exercise-filters button { text-transform: capitalize; }
+.exercise-filter-summary { margin-top: 10px; }
+.exercise-filter-summary p { margin: 0; }
 
 .ex-card {
   display: flex;

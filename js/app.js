@@ -622,9 +622,9 @@ function readPlanPreferences(form) {
   });
 }
 
-function renderPlanSessions(week, expandFirst = false) {
-  return week.map((day, index) => `
-    <details class="plan-session" ${expandFirst && index === 0 ? 'open' : ''}>
+function renderPlanSessions(week, expandedDays = []) {
+  return week.map(day => `
+    <details class="plan-session" data-plan-day="${day.day}" ${expandedDays.includes(day.day) ? 'open' : ''}>
       <summary><strong>${PLAN_WEEKDAYS[day.day]}</strong> · ${day.name.split(' · ')[0]}${day.ids.length ? ` · about ${day.minutes} min` : ''}</summary>
       ${day.ids.length ? `<ul>${day.ids.map(id => {
         const target = day.targets[id];
@@ -1302,7 +1302,6 @@ function renderProgressView() {
 
   const workingExercises = new Set(sessions.flatMap(session => session.sets.filter(set => set.type !== 'warmup').map(set => set.ex)));
   const exerciseList = getAllExercises();
-  const history = historyDay ? sessions.filter(session => session.d === historyDay) : sessions;
 
   if (workingExercises.size) html += `
     <div class="c">
@@ -1322,30 +1321,34 @@ function renderProgressView() {
       ${sessions.length ? `<div class="history-filter">
         <div><label for="historyDay">Filter by date</label>
           <input id="historyDay" type="date" value="${escapeMarkup(historyDay)}" onchange="IronLog.filterHistory(this.value)"></div>
-        ${historyDay ? `<button class="g" onclick="IronLog.filterHistory('')">Show all</button>` : ''}
+        <button class="g" type="button" id="historyClear" ${historyDay ? '' : 'hidden'} onclick="IronLog.filterHistory('')">Show all</button>
       </div>` : ''}
-      ${sessions.length ? renderTrainingCalendar(sessions) : ''}
-      ${history.length > 0 ? (
-        history.slice(-historyLimit).reverse().map(session => {
-          const duration = session.start && session.end >= session.start ? Math.round((session.end - session.start) / 60000) : null;
-          return `
-            <button class="history-item" data-workout-key="${escapeMarkup(workoutKey(session))}" onclick="IronLog.showWorkoutDetails(this.dataset.workoutKey)">
-              <span class="r sb">
-                <b>${session.d} · ${escapeMarkup(session.n)}</b>
-                <span class="mu-sm">${duration == null ? '' : duration + ' min · '}${session.sets.length} sets</span>
-              </span>
-              <span class="mu-sm">${[...new Set(session.sets.map(set => set.ex))].slice(0, 5)
-                .map(id => escapeMarkup(exerciseList[id]?.name || id)).join(' · ')}</span>
-            </button>
-          `;
-        }).join('') + (history.length > historyLimit ? '<button class="g" style="margin-top:12px" onclick="IronLog.showMoreWorkouts()">Show more workouts</button>' : '')
-      ) : `
-        <div class="mu-sm" style="margin-top:8px">${historyDay ? 'No workout logged on this date.' : 'Your completed workouts will appear here.'}</div>
-      `}
+      <div id="historyCalendar">${sessions.length ? renderTrainingCalendar(sessions) : ''}</div>
+      <div id="historyResults">${renderWorkoutHistoryResults(sessions, exerciseList)}</div>
     </div>
   `;
 
   return html;
+}
+
+function renderWorkoutHistoryResults(sessions, exerciseList) {
+  const history = historyDay ? sessions.filter(session => session.d === historyDay) : sessions;
+  if (!history.length) return `
+    <p class="mu-sm" role="status">${historyDay ? 'No workout logged on this date.' : 'Your completed workouts will appear here.'}</p>`;
+  const rows = history.slice(-historyLimit).reverse().map(session => {
+    const duration = session.start && session.end >= session.start ? Math.round((session.end - session.start) / 60000) : null;
+    return `
+      <button class="history-item" data-workout-key="${escapeMarkup(workoutKey(session))}" onclick="IronLog.showWorkoutDetails(this.dataset.workoutKey)">
+        <span class="r sb">
+          <b>${session.d} · ${escapeMarkup(session.n)}</b>
+          <span class="mu-sm">${duration == null ? '' : duration + ' min · '}${session.sets.length} sets</span>
+        </span>
+        <span class="mu-sm">${[...new Set(session.sets.map(set => set.ex))].slice(0, 5)
+          .map(id => escapeMarkup(exerciseList[id]?.name || id)).join(' · ')}</span>
+      </button>`;
+  }).join('');
+  return rows + (history.length > historyLimit
+    ? '<button class="g" style="margin-top:12px" onclick="IronLog.showMoreWorkouts()">Show more workouts</button>' : '');
 }
 
 function renderTrainingCalendar(sessions) {
@@ -1380,6 +1383,15 @@ function renderTrainingCalendar(sessions) {
       ${days.join('')}
     </div>
   </section>`;
+}
+
+function refreshWorkoutHistory() {
+  const sessions = getState().s;
+  const date = $('historyDay');
+  if (date.value !== historyDay) date.value = historyDay;
+  $('historyClear').hidden = !historyDay;
+  $('historyCalendar').innerHTML = renderTrainingCalendar(sessions);
+  $('historyResults').innerHTML = renderWorkoutHistoryResults(sessions, getAllExercises());
 }
 
 function renderExerciseTrend(history, unit) {
@@ -1467,6 +1479,7 @@ function renderRoutineEditor() {
  * VIEW: Exercise Library Browser
  */
 function renderExercisesView() {
+  const results = renderExerciseResults();
   return `
     ${renderHeader()}
     <div class="c">
@@ -1483,26 +1496,55 @@ function renderExercisesView() {
                   aria-pressed="${exerciseFilterMuscle === m}" onclick="IronLog.setExerciseFilter('${m}')">${m}</button>
         `).join('')}
       </div>
+      <div class="exercise-filter-summary r sb">
+        <p id="exerciseResultSummary" class="mu-sm" role="status">${exerciseResultSummary(results.count)}</p>
+        <button class="g sm" id="exerciseClearFilters" type="button" ${hasExerciseFilters() ? '' : 'hidden'}
+                onclick="IronLog.clearExerciseFilters()">Clear filters</button>
+      </div>
     </div>
-    <div id="exerciseResults">${renderExerciseResults()}</div>
+    <div id="exerciseResults">${results.html}</div>
   `;
 }
 
+function hasExerciseFilters() {
+  return Boolean(exerciseSearchQuery || exerciseFilterMuscle !== 'all');
+}
+
+function exerciseResultSummary(count) {
+  return count ? `${count} ${count === 1 ? 'exercise' : 'exercises'}` : 'No exercises match your filters.';
+}
+
+function exerciseSearchWords(value) {
+  return value.normalize('NFD').toLowerCase().replace(/\p{M}/gu, '').match(/[\p{L}\p{N}]+/gu) || [];
+}
+
 function renderExerciseResults() {
-  const query = exerciseSearchQuery.trim().toLowerCase();
+  const query = exerciseSearchWords(exerciseSearchQuery);
   const matches = Object.entries(getAllExercises()).filter(([, ex]) => {
     const muscles = [ex.primary, ...ex.secondary];
-    return (ex.name.toLowerCase().includes(query) || muscles.some(m => m.includes(query))) &&
-      (exerciseFilterMuscle === 'all' || muscles.includes(exerciseFilterMuscle));
+    if (exerciseFilterMuscle !== 'all' && !muscles.includes(exerciseFilterMuscle)) return false;
+    if (!query.length) return true;
+    const terms = [...muscles, exerciseSearchWords(ex.name).join('')];
+    return query.every(word => terms.some(term => term.includes(word)));
   });
-  matches.sort(([, a], [, b]) => a.name.localeCompare(b.name));
-  if (!matches.length) return '<p class="c mu" role="status">No exercises match your search.</p>';
-  return matches.map(([id, ex]) => `
+  matches.sort(([, a], [, b]) => Number(b.primary === exerciseFilterMuscle) - Number(a.primary === exerciseFilterMuscle)
+    || a.name.localeCompare(b.name));
+  const html = matches.map(([id, ex]) => `
     <button class="ex-card" type="button" onclick="IronLog.showExerciseGuide('${id}')">
       <span class="r sb"><b>${escapeMarkup(ex.name)}</b><span class="t">${ex.primary}</span></span>
+      ${exerciseFilterMuscle !== 'all' && exerciseFilterMuscle !== ex.primary
+        ? `<span class="mu-sm">Also works ${exerciseFilterMuscle}</span>` : ''}
       ${ex.steps[0] ? `<span class="mu-sm">${escapeMarkup(ex.steps[0])}</span>` : ''}
     </button>
   `).join('');
+  return { html, count: matches.length };
+}
+
+function refreshExerciseResults() {
+  const results = renderExerciseResults();
+  $('exerciseResults').innerHTML = results.html;
+  $('exerciseResultSummary').textContent = exerciseResultSummary(results.count);
+  $('exerciseClearFilters').hidden = !hasExerciseFilters();
 }
 
 /**
@@ -1995,7 +2037,11 @@ window.IronLog = {
       const problem = !nextPlan ? 'Choose one to six training days.'
         : week.some(day => !day.ids.length) ? 'Allow more exercises so every training day has a workout.' : '';
       $('planPreviewStatus').textContent = problem || `${PLAN_GOALS[p.o]} · ${week.length} ${week.length === 1 ? 'workout' : 'workouts'} per week`;
-      $('planPreviewDays').innerHTML = renderPlanSessions(week, true);
+      const preview = $('planPreviewDays');
+      const expandedDays = [...preview.querySelectorAll('details[open]')].map(day => Number(day.dataset.planDay));
+      if (week.length && (!preview.children.length ||
+          (expandedDays.length && !week.some(day => expandedDays.includes(day.day))))) expandedDays.push(week[0].day);
+      preview.innerHTML = renderPlanSessions(week, expandedDays);
       form.querySelector('[type="submit"]').disabled = Boolean(problem);
       return problem ? null : { plan: nextPlan, profile: p };
     };
@@ -2299,12 +2345,12 @@ window.IronLog = {
 
   filterHistory(value, fromCalendar = false) {
     if (value && !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
-    historyDay = value;
+    historyDay = fromCalendar && value === historyDay ? '' : value;
     if (value) historyMonth = value.slice(0, 7);
     historyLimit = 8;
-    renderApp();
+    refreshWorkoutHistory();
     if (fromCalendar) document.querySelector(`[data-history-date="${value}"]`)?.focus();
-    else $('historyDay')?.focus();
+    else if (!value) $('historyDay').focus();
   },
 
   changeHistoryMonth(offset) {
@@ -2313,15 +2359,14 @@ window.IronLog = {
     const next = new Date(year, month - 1 + offset, 1);
     if (next.getFullYear() < 100 || next.getFullYear() > 9999) return;
     historyMonth = getTodayDate(next).slice(0, 7);
-    if (historyDay && !historyDay.startsWith(historyMonth)) historyDay = '';
-    renderApp();
+    $('historyCalendar').innerHTML = renderTrainingCalendar(getState().s);
     document.querySelector(`[aria-label="${offset < 0 ? 'Previous month' : 'Next month'}"]`)?.focus();
   },
 
   showMoreWorkouts() {
     historyLimit += 8;
     const previous = document.querySelectorAll('.history-item').length;
-    renderApp();
+    $('historyResults').innerHTML = renderWorkoutHistoryResults(getState().s, getAllExercises());
     document.querySelectorAll('.history-item')[previous]?.focus();
   },
 
@@ -2824,16 +2869,24 @@ window.IronLog = {
 
   onSearchExercise(query) {
     exerciseSearchQuery = query;
-    $('exerciseResults').innerHTML = renderExerciseResults();
+    refreshExerciseResults();
   },
 
   setExerciseFilter(muscle) {
+    if (muscle !== 'all' && !MUSCLE_GROUPS.includes(muscle)) return;
     exerciseFilterMuscle = muscle;
     for (const button of document.querySelectorAll('.exercise-filters button')) {
       button.classList.toggle('g', button.dataset.muscle !== muscle);
       button.setAttribute('aria-pressed', String(button.dataset.muscle === muscle));
     }
-    $('exerciseResults').innerHTML = renderExerciseResults();
+    refreshExerciseResults();
+  },
+
+  clearExerciseFilters() {
+    exerciseSearchQuery = '';
+    $('exerciseSearch').value = '';
+    IronLog.setExerciseFilter('all');
+    $('exerciseSearch').focus();
   },
 
   exportBackup() {

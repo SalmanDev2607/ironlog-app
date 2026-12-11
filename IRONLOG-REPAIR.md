@@ -4,6 +4,13 @@ December 10–11, 2026
 
 The production site is [IronLog on GitHub Pages](https://salmandev2607.github.io/ironlog-app/). The repository is [SalmanDev2607/ironlog-app](https://github.com/SalmanDev2607/ironlog-app). The configured personal SSH key authenticated as `SalmanDev2607`.
 
+## Filter repairs
+
+- Exercise search handles punctuation and spacing in names such as Push-Ups. Muscle filters list primary matches first and explain when a movement works the selected muscle secondarily. The library shows the result count and offers **Clear filters**.
+- Workout History refreshes without replacing the date field. Browsing calendar months keeps the selected date, tapping the selected day again clears it, and **Show all** restores the full history.
+- The workout plan preview keeps expanded days open when equipment, time, goal, or exercise exclusions change.
+- The browser regression suite passed in Chrome, Firefox, and WebKit. The filter screens also passed automated accessibility checks at 320 px.
+
 ## Personalized workouts
 
 - Onboarding offers a preview of an IronLog plan and a separate option to use your own plan. **Today → Browse training plans** opens both choices for existing profiles. The preview updates as you change your goal, experience, days, equipment, time, or excluded exercises. It shows each day’s exercises, working sets, reps, rest, and estimated time before you select **Use this plan**.
