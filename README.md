@@ -46,8 +46,8 @@ Log workouts offline and optionally sign in to sync across devices. The app can 
 
 ### 📈 Weight & Body Analytics
 - **Training history**: Review workouts by date in the calendar and check exercise records, estimated one-rep maxes, and past sets.
-- **Daily Weight Logs**: Rolling 7-day average SVG sparklines with trend indicators.
-- **Body measurements**: See a one-month estimate based on your goal, measurements, and recent weight trend.
+- **Weight history**: Log or correct earlier weigh-ins and see a rolling seven-day average.
+- **Body measurements**: Record the measurements you took, choose the date, and see estimates based on your latest values and weight trend.
 - **Backups**: Download JSON, merge an IronLog backup into your existing log, or export workouts to CSV.
 
 ### 📱 Progressive Web App (PWA)

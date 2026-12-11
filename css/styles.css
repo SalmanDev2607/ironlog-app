@@ -1139,6 +1139,8 @@ body { max-width: 760px; }
 .set-complete { color: var(--gn); font-size: 13px; margin-top: 8px; }
 .settings-checkbox { display: flex; align-items: center; gap: 8px; }
 .settings-checkbox input { width: auto; accent-color: var(--ac); }
+.weight-entry-form { display: grid; gap: 8px; margin-top: 10px; }
+.weight-entry-form input { min-width: 0; }
 .routine-plan > label, .workout-notes > label { margin-top: 0; }
 .routine-plan-actions, .history-filter { display: flex; align-items: end; gap: 8px; }
 .routine-plan-actions > select { min-width: 0; flex: 1; }

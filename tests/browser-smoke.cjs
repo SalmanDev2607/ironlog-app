@@ -35,7 +35,12 @@ window.supabase = {
         async getSession() { return { data: { session } }; },
         async updateUser() { return {}; },
         async resetPasswordForEmail() { return {}; },
-        async signOut() { session = null; subscriber?.('SIGNED_OUT', null); return {}; },
+        async signOut() {
+          session = null;
+          subscriber?.('SIGNED_OUT', null);
+          await new Promise(resolve => setTimeout(resolve, 750));
+          return {};
+        },
         async stopAutoRefresh() {}
       },
       from() {
@@ -192,9 +197,32 @@ window.supabase = {
     await training.getByRole('button', { name: 'Start workout' }).click();
     assert.equal(await training.locator('#w_bp').inputValue(), '72.5');
     assert.equal(await training.locator('#r_bp').inputValue(), '8');
+    await training.getByRole('button', { name: 'Weight', exact: true }).click();
+    const past = '2020-01-15';
+    await training.getByLabel('Date', { exact: true }).fill(past);
+    await training.getByLabel('Body weight in kg').fill('72');
+    await training.getByRole('button', { name: 'Save', exact: true }).click();
+    await training.getByRole('button', { name: `Edit weight for ${past}` }).click();
+    assert.equal(await training.getByLabel('Date', { exact: true }).inputValue(), past);
+    await training.getByLabel('Body weight in kg').fill('71.5');
+    await training.getByRole('button', { name: 'Save', exact: true }).click();
+    await training.getByRole('row').filter({ hasText: past }).getByText('71.5 kg', { exact: true }).waitFor();
+    await training.getByRole('button', { name: 'Body', exact: true }).click();
+    await training.getByLabel('Measurement date').fill(past);
+    await training.getByLabel('chest (cm)', { exact: true }).fill('92');
+    await training.getByRole('button', { name: 'Save measurements' }).click();
+    await training.getByRole('button', { name: 'Body', exact: true }).click();
+    await training.getByLabel('waist (cm)', { exact: true }).fill('81');
+    await training.getByRole('button', { name: 'in', exact: true }).click();
+    assert.equal(await training.getByLabel('waist (in)', { exact: true }).inputValue(), '31.89');
+    await training.getByRole('button', { name: 'Save measurements' }).click();
+    const measurements = await training.evaluate(() => JSON.parse(localStorage.getItem('il')).m);
+    assert.deepEqual(measurements[0], { d: past, v: { chest: 92 } });
+    assert.deepEqual(measurements[1].v, { waist: 81 });
+    await training.getByRole('heading', { name: '1-Month Growth Forecast' }).waitFor();
     assert.deepEqual(trainingErrors, []);
     await workoutContext.close();
-    console.log('PASS ordered routines, workout notes, plate calculator, warm-ups, editable sets, exercise records, calendar filtering, and working-set suggestions');
+    console.log('PASS routines, set editing, records, calendar, dated weight entries, and partial measurements');
 
     const desktop = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     await desktop.addInitScript({ content: fakeClient });
@@ -231,6 +259,12 @@ window.supabase = {
     await auth.getByRole('button', { name: 'Settings', exact: true }).click();
     await auth.getByRole('button', { name: 'Sync now' }).click();
     await auth.getByRole('button', { name: 'Sign out' }).click();
+    await auth.getByRole('button', { name: 'Forgot password?' }).click();
+    const resetDialog = auth.getByRole('dialog');
+    await resetDialog.getByLabel('Email address').fill('one@example.test');
+    await resetDialog.getByRole('button', { name: 'Send reset link' }).click();
+    await resetDialog.getByText(/Check your email for a password reset link/).waitFor();
+    await resetDialog.getByRole('button', { name: /Back to Sign In/ }).click();
     await signIn('two@example.test');
     await auth.getByRole('heading', { name: 'Set up your training profile' }).waitFor();
     await auth.getByRole('button', { name: 'Go to Today' }).click();

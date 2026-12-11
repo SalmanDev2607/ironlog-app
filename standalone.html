@@ -1158,6 +1158,8 @@ body { max-width: 760px; }
 .set-complete { color: var(--gn); font-size: 13px; margin-top: 8px; }
 .settings-checkbox { display: flex; align-items: center; gap: 8px; }
 .settings-checkbox input { width: auto; accent-color: var(--ac); }
+.weight-entry-form { display: grid; gap: 8px; margin-top: 10px; }
+.weight-entry-form input { min-width: 0; }
 .routine-plan > label, .workout-notes > label { margin-top: 0; }
 .routine-plan-actions, .history-filter { display: flex; align-items: end; gap: 8px; }
 .routine-plan-actions > select { min-width: 0; flex: 1; }
@@ -2457,17 +2459,28 @@ function getScheduledWorkout(state, date = new Date()) {
 /**
  * Calculates current proportion score (ratio of actual to golden target)
  */
-function getMuscleScore(muscle, state) {
-  if (!state || !state.p || !state.m || !state.m.length) return null;
-  const lastM = state.m[state.m.length - 1].v;
-  if (!lastM) return null;
+function getLatestMeasurements(state) {
+  const latest = {};
+  const entries = state?.m || [];
+  for (let i = entries.length - 1; i >= 0; i--) {
+    for (const key of MEASUREMENT_KEYS) {
+      const value = entries[i].v?.[key];
+      if (!(key in latest) && Number.isFinite(value) && value > 0) latest[key] = value;
+    }
+    if (Object.keys(latest).length === MEASUREMENT_KEYS.length) break;
+  }
+  return latest;
+}
+
+function getMuscleScore(muscle, state, measurements = getLatestMeasurements(state)) {
+  if (!state?.p) return null;
   const k = MUSCLE_TO_MEASUREMENT[muscle];
   if (!k) return null;
   const gender = state.p.g === 'f' ? 'f' : 'm';
   const ratio = GOLDEN_RATIOS[gender][k];
-  if (!ratio || !state.p.h || !Number.isFinite(lastM[k])) return null;
+  if (!ratio || !state.p.h || !Number.isFinite(measurements[k])) return null;
   const target = state.p.h * ratio;
-  return lastM[k] / target;
+  return measurements[k] / target;
 }
 
 /**
@@ -2509,8 +2522,8 @@ function getMuscleRecovery(muscle, state, exercisesDict = DEFAULT_EXERCISES) {
 /**
  * Determines target sets for today based on lag status & priority
  */
-function getTargetSets(muscle, state) {
-  const score = getMuscleScore(muscle, state);
+function getTargetSets(muscle, state, measurements) {
+  const score = getMuscleScore(muscle, state, measurements);
   let baseSets = 3;
   if (score !== null) {
     if (score < 0.93) {
@@ -2800,7 +2813,9 @@ function isRoutineId(id) {
 }
 
 function isSyncKey(key) {
+  const [type, date, field] = key.split(':');
   return SYNC_FIELDS.includes(key) || /^[wm]:\d{4}-\d{2}-\d{2}$/.test(key) ||
+    (type === 'm' && validDate(date) && MEASUREMENT_KEYS.includes(field)) ||
     (key.startsWith('s:') && key.length < 240) || (key.startsWith('routines:') && isRoutineId(key.slice(9)));
 }
 
@@ -2872,10 +2887,35 @@ function syncCollection(state, key) {
   return new Map(state[key].map(entry => [key === 's' ? workoutKey(entry) : entry.d, entry]));
 }
 
-function mergeCollection(local, remote, key) {
+function mergeMeasurementFields(a, b, local, remote, mergedClocks) {
+  const dayKey = `m:${a.d}`;
+  const values = {};
+  for (const field of MEASUREMENT_KEYS) {
+    const key = `${dayKey}:${field}`;
+    const mine = a.v[field];
+    const theirs = b.v[field];
+    if (mine === undefined && theirs === undefined) continue;
+    const mineAt = local._sync[key] ?? (mine !== undefined ? local._sync[dayKey] ?? 0 : 0);
+    const theirsAt = remote._sync[key] ?? (theirs !== undefined ? remote._sync[dayKey] ?? 0 : 0);
+    let value;
+    if (mineAt > theirsAt) value = mine;
+    else if (theirsAt > mineAt) value = theirs;
+    else if (mine !== undefined && theirs !== undefined && mineAt) value = Math.max(mine, theirs);
+    else value = mine ?? theirs;
+    if (value !== undefined) values[field] = value;
+    if (mineAt || theirsAt) mergedClocks[key] = Math.max(mineAt, theirsAt);
+  }
+  return { d: a.d, v: values };
+}
+
+function mergeCollection(local, remote, key, mergedClocks) {
   const mine = syncCollection(local, key);
   const theirs = syncCollection(remote, key);
   for (const id of new Set([...mine.keys(), ...theirs.keys()])) {
+    if (key === 'm' && mine.has(id) && theirs.has(id)) {
+      mine.set(id, mergeMeasurementFields(mine.get(id), theirs.get(id), local, remote, mergedClocks));
+      continue;
+    }
     const clock = `${key}:${id}`;
     const mineAt = local._sync[clock] || 0;
     const theirsAt = remote._sync[clock] || 0;
@@ -2900,7 +2940,7 @@ function mergeTrainingStates(local, remote) {
     const theirsAt = remote._sync[key] || 0;
     if (theirsAt > mineAt || (!mineAt && !theirsAt && local[key] === DEFAULT_STATE[key])) merged[key] = remote[key];
   }
-  for (const key of ['w', 'm', 's', 'routines']) merged[key] = mergeCollection(local, remote, key);
+  for (const key of ['w', 'm', 's', 'routines']) merged[key] = mergeCollection(local, remote, key, merged._sync);
   merged.customExercises = { ...remote.customExercises, ...local.customExercises };
   return merged;
 }
@@ -2921,7 +2961,18 @@ function stampLocalChanges() {
     const previous = syncCollection(savedState, key);
     const latest = syncCollection(AppState, key);
     for (const id of new Set([...previous.keys(), ...latest.keys()])) {
-      if (!sameStateValue(previous.get(id), latest.get(id))) stamp(`${key}:${id}`);
+      const before = previous.get(id);
+      const after = latest.get(id);
+      if (sameStateValue(before, after)) continue;
+      const clock = `${key}:${id}`;
+      if (key === 'm' && after) {
+        for (const field of MEASUREMENT_KEYS) {
+          const fieldClock = `${clock}:${field}`;
+          if (before?.v[field] !== after.v[field]) stamp(fieldClock);
+          else if (after.v[field] !== undefined) AppState._sync[fieldClock] ??= AppState._sync[clock] || 1;
+        }
+      }
+      stamp(clock);
     }
   }
 }
@@ -3033,8 +3084,7 @@ function parseLengthInput(inputVal, unit = AppState.u) {
  */
 function updateProjection({ renewDate = false } = {}) {
   if (!AppState.p || !AppState.m.length) return;
-  const lastM = AppState.m[AppState.m.length - 1].v;
-  if (!lastM) return;
+  const lastM = getLatestMeasurements(AppState);
 
   const baseGainRates = { b: 0.006, i: 0.003, a: 0.0015 };
   const rate = (baseGainRates[AppState.p.l] || 0.003) * (AppState.p.o === 'lose' ? 0.5 : 1.0);
@@ -3043,7 +3093,7 @@ function updateProjection({ renewDate = false } = {}) {
   MEASUREMENT_KEYS.forEach(k => {
     if (!positiveNumber(lastM[k])) return;
     const muscle = MUSCLE_GROUPS.find(m => MUSCLE_TO_MEASUREMENT[m] === k);
-    const score = muscle ? getMuscleScore(muscle, AppState) : 1;
+    const score = muscle ? getMuscleScore(muscle, AppState, lastM) : 1;
     const isPriority = (AppState.p.pri || []).some(m => MUSCLE_TO_MEASUREMENT[m] === k);
     const lagBoost = (score && score < 0.93) || isPriority ? 1.5 : 1.0;
 
@@ -3067,7 +3117,7 @@ function updateProjection({ renewDate = false } = {}) {
 
   const currentW = getLatestWeight();
   AppState.pr = {
-    d: renewDate ? getTodayDate() : (AppState.pr?.d || getTodayDate()),
+    d: renewDate ? AppState.m.at(-1).d : (AppState.pr?.d || AppState.m.at(-1).d),
     e: expected,
     wt: +Math.max(1, currentW + weightChangeForecast).toFixed(1)
   };
@@ -3693,13 +3743,14 @@ function canonicalJson(value) {
   });
 }
 
-async function synchronize(client, userId) {
+async function synchronize(client, job) {
+  const { userId } = job;
   try {
     setSyncStatus(SYNC_STATUS.SYNCING);
     for (let attempt = 0; attempt < 3; attempt++) {
       const { data, error } = await client.from('user_data')
         .select('state, updated_at').eq('user_id', userId).maybeSingle();
-      if (currentUser?.id !== userId) return false;
+      if (activeSync !== job) return false;
       if (error) throw error;
 
       const local = getState();
@@ -3719,25 +3770,25 @@ async function synchronize(client, userId) {
           const update = client.from('user_data').update(row).eq('user_id', userId);
           const matched = data.updated_at == null ? update.is('updated_at', null) : update.eq('updated_at', data.updated_at);
           const result = await matched.select('user_id').maybeSingle();
-          if (currentUser?.id !== userId) return false;
+          if (activeSync !== job) return false;
           if (result.error) throw result.error;
           if (!result.data) continue;
         } else {
           const result = await client.from('user_data').insert(row);
-          if (currentUser?.id !== userId) return false;
+          if (activeSync !== job) return false;
           if (result.error?.code === '23505') continue;
           if (result.error) throw result.error;
         }
       }
 
       lastSyncedTime = new Date();
-      setSyncStatus(pushTimer ? SYNC_STATUS.PENDING : SYNC_STATUS.SYNCED);
+      setSyncStatus(pushTimer || job.requested ? SYNC_STATUS.PENDING : SYNC_STATUS.SYNCED);
       return true;
     }
     throw new Error('Another device updated this backup. Try syncing again.');
   } catch (err) {
     console.warn('Cloud sync failed:', err.message);
-    if (currentUser?.id === userId) setSyncStatus(navigator.onLine ? SYNC_STATUS.ERROR : SYNC_STATUS.OFFLINE);
+    if (activeSync === job) setSyncStatus(navigator.onLine ? SYNC_STATUS.ERROR : SYNC_STATUS.OFFLINE);
     return false;
   }
 }
@@ -3750,16 +3801,28 @@ async function pullFromCloud() {
   const client = getClient();
   const userId = currentUser?.id;
   if (!client || !userId) return false;
-  if (activeSync?.userId === userId) return activeSync.promise;
-
   clearTimeout(pushTimer);
   pushTimer = undefined;
-  const promise = synchronize(client, userId);
-  activeSync = { userId, promise };
+  if (activeSync?.userId === userId) {
+    activeSync.requested = true;
+    return activeSync.promise;
+  }
+
+  const job = { userId, requested: false, promise: null };
+  activeSync = job;
+  job.promise = Promise.resolve().then(async () => {
+    if (activeSync !== job) return false;
+    let success;
+    do {
+      job.requested = false;
+      success = await synchronize(client, job);
+    } while (job.requested && activeSync === job && navigator.onLine);
+    return activeSync === job && success;
+  });
   try {
-    return await promise;
+    return await job.promise;
   } finally {
-    if (activeSync?.promise === promise) activeSync = null;
+    if (activeSync === job) activeSync = null;
   }
 }
 
@@ -3772,9 +3835,8 @@ function scheduleCloudPush() {
     return;
   }
   setSyncStatus(SYNC_STATUS.PENDING);
-  pushTimer = setTimeout(async () => {
-    // Let any read/write in flight finish before sending subsequent changes.
-    await activeSync?.promise;
+  pushTimer = setTimeout(() => {
+    pushTimer = undefined;
     pullFromCloud();
   }, 1500);
 }
@@ -3783,6 +3845,7 @@ function applyAuthUser(user) {
   if (user?.id === currentUser?.id && (user || !getLocalAccount())) return;
   clearTimeout(pushTimer);
   pushTimer = undefined;
+  activeSync = null;
   if (user) switchLocalAccount(user.id);
   else if (getLocalAccount()) switchLocalAccount(null);
   currentUser = user || null;
@@ -3830,6 +3893,9 @@ function initSync(onUpdateCallback) {
     else connectSync();
   });
   window.addEventListener('offline', () => setSyncStatus(SYNC_STATUS.OFFLINE));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && navigator.onLine && currentUser) pullFromCloud();
+  });
 }
 
 
@@ -5747,27 +5813,38 @@ function renderRestTimerBar() {
 /**
  * Quick Weight Input Widget
  */
-function renderQuickWeightWidget() {
+function renderQuickWeightWidget(allowEarlierDate = false) {
   const state = getState();
   const currentKg = getLatestWeight();
   const unit = state.wu;
   const displayVal = formatWeight(currentKg, unit);
+  const today = getTodayDate();
+  const todayEntry = state.w.find(entry => entry.d === today);
 
   return `
     <div class="c">
       <div class="r sb">
         <div>
-          <b>Today’s Weight (${unit})</b>
+          <b>${allowEarlierDate ? 'Log body weight' : 'Today’s weight'} (${unit})</b>
           <div class="mu-sm">Last: ${displayVal} ${unit}</div>
         </div>
       </div>
-      <form class="r" style="margin-top:10px" autocomplete="off" onsubmit="event.preventDefault(); IronLog.saveQuickWeight()">
-        <input id="quickWeightInput" aria-label="Today’s weight in ${unit}" type="number" min="0.01" step="any" inputmode="decimal" required
-               placeholder="${displayVal}" value="${displayVal}" style="flex:1">
+      <form class="weight-entry-form" autocomplete="off" onsubmit="event.preventDefault(); IronLog.saveQuickWeight()">
+        ${allowEarlierDate ? `<div><label for="weightEntryDate">Date</label>
+          <input id="weightEntryDate" type="date" min="1900-01-01" max="${today}" value="${today}" required
+                 onchange="IronLog.fillWeightForDate(this.value)"></div>` : ''}
+        <div class="r">
+        <input id="quickWeightInput" aria-label="Body weight in ${unit}" type="number" min="0.01" step="any" inputmode="decimal" required
+               placeholder="${displayVal}" value="${todayEntry ? weightInputValue(todayEntry.w, unit) : ''}" style="flex:1">
         <button type="submit">Save</button>
+        </div>
       </form>
     </div>
   `;
+}
+
+function weightInputValue(kg, unit) {
+  return +(unit === 'lbs' ? kg * 2.20462 : kg).toFixed(2);
 }
 
 /**
@@ -5960,6 +6037,7 @@ function renderTodayView() {
   if (todayWorkout) {
     const exerciseIds = getWorkoutExerciseIds(todayWorkout);
     const recentSets = getLatestExerciseSets(exerciseIds, state.s);
+    const measurements = getLatestMeasurements(state);
     const customRoutine = Boolean(state.a?.routineId || (state.ov?.d === todayStr && state.routines[state.ov.r]));
     if (state.a) html += `
       <div class="c workout-notes">
@@ -5980,7 +6058,7 @@ function renderTodayView() {
       const ex = allEx[id];
       if (!ex) return;
       if (!recoveryByMuscle.has(ex.primary)) recoveryByMuscle.set(ex.primary, getMuscleRecovery(ex.primary, state, allEx));
-      if (!scoreByMuscle.has(ex.primary)) scoreByMuscle.set(ex.primary, getMuscleScore(ex.primary, state) ?? 1);
+      if (!scoreByMuscle.has(ex.primary)) scoreByMuscle.set(ex.primary, getMuscleScore(ex.primary, state, measurements) ?? 1);
       const rec = recoveryByMuscle.get(ex.primary);
       if (rec.status === 'red' && !customRoutine && !mods.fo.includes(id) && !state.a?.sets.some(set => set.ex === id)) {
         recoveringExercises.push(id);
@@ -5999,18 +6077,18 @@ function renderTodayView() {
     // Render Ready Exercises
     readyExercises.forEach(id => {
       const ex = allEx[id];
-      const targetSetsCount = getTargetSets(ex.primary, state);
+      const targetSetsCount = getTargetSets(ex.primary, state, measurements);
       const loggedSets = state.a ? state.a.sets.filter(s => s.ex === id) : [];
       const workingSets = loggedSets.filter(set => set.type !== 'warmup');
       const previous = recentSets.get(id);
       const previousSet = previous?.sets[Math.min(workingSets.length, previous.sets.length - 1)];
-      const score = getMuscleScore(ex.primary, state);
+      const score = getMuscleScore(ex.primary, state, measurements);
       const isPriority = (state.p.pri || []).includes(ex.primary);
       const repRange = state.p.g === 'f' ? '8–15' : '6–12';
 
       // Suggested weight
       const lastSuggestedKg = previousSet?.w ?? workingSets.at(-1)?.w ?? getSuggestedWeight(id, state, allEx, null);
-      const suggestedDisplayVal = +(unit === 'lbs' ? lastSuggestedKg * 2.20462 : lastSuggestedKg).toFixed(2);
+      const suggestedDisplayVal = weightInputValue(lastSuggestedKg, unit);
       const stepVal = unit === 'lbs' ? '5' : '1.25';
       const suggestedReps = previousSet?.r ?? workingSets.at(-1)?.r ?? 10;
 
@@ -6145,7 +6223,7 @@ function renderWeightView() {
   });
 
   let html = renderHeader();
-  html += renderQuickWeightWidget();
+  html += renderQuickWeightWidget(true);
 
   if (recentWeights.length > 1) {
     const vals = recentWeights.map(x => unit === 'lbs' ? x.w * 2.20462 : x.w);
@@ -6229,6 +6307,7 @@ function renderWeightView() {
               <td>${entry.d}</td>
               <td><b>${formatWeight(entry.w, unit)} ${unit}</b></td>
               <td>
+                <button class="g sm" onclick="IronLog.fillWeightForDate('${entry.d}', true)" aria-label="Edit weight for ${entry.d}">Edit</button>
                 <button class="g sm" style="color:var(--rd);padding:2px 8px" onclick="IronLog.deleteWeightEntry('${entry.d}')">
                   Delete
                 </button>
@@ -6249,6 +6328,9 @@ function renderWeightView() {
 function renderBodyView() {
   const state = getState();
   const unit = state.u;
+  const today = getTodayDate();
+  const latest = getLatestMeasurements(state);
+  const current = state.m.find(entry => entry.d === today)?.v || {};
   const lastEntry = state.m.length ? state.m[state.m.length - 1] : null;
   const daysSinceLast = lastEntry ? (Date.parse(getTodayDate()) - Date.parse(lastEntry.d)) / 86400000 : 999;
   const isDue = !lastEntry || daysSinceLast >= 28;
@@ -6258,7 +6340,7 @@ function renderBodyView() {
   html += `
     <div class="c c-highlight">
       <div class="r sb">
-        <h2>Monthly Body Check</h2>
+        <h2>Body measurements</h2>
         <div class="r">
           <button class="${unit === 'cm' ? '' : 'g'} sm" onclick="IronLog.setLengthUnit('cm')">cm</button>
           <button class="${unit === 'in' ? '' : 'g'} sm" onclick="IronLog.setLengthUnit('in')">in</button>
@@ -6273,25 +6355,28 @@ function renderBodyView() {
           : 'Record your baseline measurements to calculate Golden Ratio proportions and next-month projections.'}
       </div>
 
-      <div class="gr" style="margin-top:12px">
+      <form onsubmit="event.preventDefault(); IronLog.saveMeasurements()" autocomplete="off">
+        <label for="measurementDate">Measurement date</label>
+        <input id="measurementDate" type="date" min="1900-01-01" max="${today}" value="${today}" required
+               onchange="IronLog.fillMeasurementsForDate(this.value)">
+        <p class="mu-sm">Enter the measurements you took. Leave the others blank.</p>
+        <div class="gr">
         ${MEASUREMENT_KEYS.map(k => `
           <div>
             <label for="bm_${k}">${k} (${unit})</label>
-            <input id="bm_${k}" type="number" step="0.1" 
-                   value="${lastEntry && lastEntry.v[k] ? formatLength(lastEntry.v[k], unit) : ''}" 
-                   placeholder="0.0">
+            <input id="bm_${k}" type="number" step="any" min="0.01" inputmode="decimal"
+                   value="${current[k] ? formatLength(current[k], unit) : ''}"
+                   placeholder="${latest[k] ? 'Last ' + formatLength(latest[k], unit) : 'Optional'}">
           </div>
         `).join('')}
-      </div>
+        </div>
 
-      <div class="r sb" style="margin-top:12px">
-        <button class="g sm" onclick="IronLog.showMeasureGuide()">How to Measure</button>
-        <span class="mu-sm">Measure relaxed in morning</span>
-      </div>
+        <div class="r sb" style="margin-top:12px">
+          <button type="button" class="g sm" onclick="IronLog.showMeasureGuide()">How to measure</button>
+        </div>
 
-      <button class="w" style="margin-top:14px" onclick="IronLog.saveMeasurements()">
-        Save & Update Plan
-      </button>
+        <button type="submit" class="w" style="margin-top:14px">Save measurements</button>
+      </form>
     </div>
   `;
 
@@ -6327,13 +6412,13 @@ function renderBodyView() {
           Tap any bar to expand details.
         </div>
 
-        ${MUSCLE_GROUPS.filter(m => getMuscleScore(m, state) !== null).map(m => {
-          const score = getMuscleScore(m, state);
+        ${MUSCLE_GROUPS.filter(m => getMuscleScore(m, state, latest) !== null).map(m => {
+          const score = getMuscleScore(m, state, latest);
           const barColor = score < 0.93 ? 'var(--ac)' : 'var(--gn)';
           const key = MUSCLE_TO_MEASUREMENT[m];
           const ratioVal = ratios[key];
           const targetCm = userH * ratioVal;
-          const userMeasureCm = lastEntry.v[key];
+          const userMeasureCm = latest[key];
           const pct = Math.round(score * 100);
 
           let statusText = 'Close to Target (3 sets)';
@@ -6442,7 +6527,7 @@ function renderProgressView() {
   if (state.pr) {
     const unit = state.u;
     const wUnit = state.wu;
-    const lastM = state.m.length ? state.m[state.m.length - 1].v : {};
+    const lastM = getLatestMeasurements(state);
 
     html += `
       <div class="c">
@@ -7058,9 +7143,18 @@ window.IronLog = {
 
   setLengthUnit(unit) {
     const state = getState();
+    const previous = state.u;
+    if (unit === previous) return;
+    const date = $('measurementDate')?.value;
+    const values = Object.fromEntries(MEASUREMENT_KEYS.map(key => [key, parseLengthInput($('bm_' + key)?.value, previous)]));
     state.u = unit;
-    saveState();
+    if (!saveLocalChanges()) { state.u = previous; return; }
     renderApp();
+    if (date) $('measurementDate').value = date;
+    for (const [key, value] of Object.entries(values)) {
+      const input = $('bm_' + key);
+      if (input) input.value = value === null ? '' : (unit === 'in' ? value / 2.54 : value).toFixed(2);
+    }
   },
 
   stepInput(inputId, delta) {
@@ -7110,21 +7204,48 @@ window.IronLog = {
     const parsedKg = parseWeightInput(input.value, state.wu);
     if (!parsedKg) return showToast('Please enter a valid weight.');
 
-    const todayStr = getTodayDate();
-    state.w = state.w.filter(entry => entry.d !== todayStr);
-    state.w.push({ d: todayStr, w: parsedKg });
+    const dateInput = $('weightEntryDate');
+    if (dateInput && !dateInput.validity.valid) return showToast('Choose a valid date.');
+    const date = dateInput?.value || getTodayDate();
+    const previous = state.w;
+    const previousProjection = state.pr;
+    state.w = state.w.filter(entry => entry.d !== date);
+    state.w.push({ d: date, w: parsedKg });
     state.w.sort((a, b) => a.d.localeCompare(b.d));
     updateProjection();
-    if (!saveLocalChanges()) return;
+    if (!saveLocalChanges()) {
+      state.w = previous;
+      state.pr = previousProjection;
+      return;
+    }
     showToast('Weight recorded.');
     renderApp();
+    if (dateInput) IronLog.fillWeightForDate(date);
+  },
+
+  fillWeightForDate(date, focus = false) {
+    const input = $('weightEntryDate');
+    if (!input || !date) return;
+    input.value = date;
+    const state = getState();
+    const existing = state.w.find(entry => entry.d === date);
+    const weight = $('quickWeightInput');
+    weight.value = existing ? weightInputValue(existing.w, state.wu) : '';
+    if (focus) weight.focus();
   },
 
   deleteWeightEntry(dateStr) {
     const state = getState();
+    if (!confirm(`Remove the weight logged on ${dateStr}?`)) return;
+    const previous = state.w;
+    const previousProjection = state.pr;
     state.w = state.w.filter(e => e.d !== dateStr);
     updateProjection();
-    if (!saveLocalChanges()) return;
+    if (!saveLocalChanges()) {
+      state.w = previous;
+      state.pr = previousProjection;
+      return;
+    }
     showToast('Weight entry removed.');
     renderApp();
   },
@@ -7616,40 +7737,53 @@ window.IronLog = {
     renderApp();
   },
 
+  fillMeasurementsForDate(date) {
+    const state = getState();
+    const entry = state.m.find(item => item.d === date);
+    for (const key of MEASUREMENT_KEYS) {
+      const value = entry?.v[key];
+      $('bm_' + key).value = value ? formatLength(value, state.u) : '';
+    }
+  },
+
   saveMeasurements() {
     const state = getState();
-    const unit = state.u;
+    const dateInput = $('measurementDate');
+    if (!dateInput.validity.valid) return showToast('Choose a valid date.');
+    const date = dateInput.value;
     const values = {};
-    let hasError = false;
-
-    MEASUREMENT_KEYS.forEach(k => {
-      const input = $('bm_' + k);
-      const parsedCm = input ? parseLengthInput(input.value, unit) : null;
-      if (!parsedCm) hasError = true;
-      values[k] = parsedCm;
-    });
-
-    if (hasError) {
-      return showToast('Please enter all measurements before saving.');
+    for (const key of MEASUREMENT_KEYS) {
+      const input = $('bm_' + key);
+      if (!input.value && !input.validity.badInput) continue;
+      const value = parseLengthInput(input.value, state.u);
+      if (!value) {
+        input.focus();
+        return showToast('Enter a measurement greater than zero.');
+      }
+      values[key] = value;
     }
+    if (!Object.keys(values).length) return showToast('Enter at least one measurement.');
 
-    const today = getTodayDate();
-    if (state.pr && Date.parse(today) - Date.parse(state.pr.d) >= 28 * 86400000) {
+    const previous = { m: state.m, pr: state.pr, c: state.c };
+    const isLatest = !state.m.length || state.m.at(-1).d <= date;
+    if (isLatest && state.pr && Date.parse(date) - Date.parse(state.pr.d) >= 28 * 86400000) {
+      const weight = state.w.findLast(entry => entry.d <= date)?.w ?? state.p.w;
       state.c = {
         pred: state.pr.e,
         act: values,
         wp: state.pr.wt,
-        wa: getLatestWeight(),
+        wa: weight,
         d: state.pr.d
       };
     }
 
-    state.m = state.m.filter(entry => entry.d !== today);
-    state.m.push({ d: today, v: values });
+    const existing = state.m.find(entry => entry.d === date)?.v;
+    state.m = state.m.filter(entry => entry.d !== date);
+    state.m.push({ d: date, v: { ...existing, ...values } });
     state.m.sort((a, b) => a.d.localeCompare(b.d));
-    updateProjection({ renewDate: true });
-    if (!saveLocalChanges()) return;
-    showToast('Measurements saved! Target plans and projections updated.');
+    updateProjection({ renewDate: isLatest });
+    if (!saveLocalChanges()) { Object.assign(state, previous); return; }
+    showToast('Measurements saved.');
     IronLog.setTab('progress');
   },
 
@@ -7998,6 +8132,7 @@ window.IronLog = {
       if (typeof localStorage !== 'undefined') {
         localStorage.setItem('il_awaiting_password_reset', 'true');
       }
+      await pendingSignOut;
       await resetPasswordForEmail(emailField.value.trim());
       if (successBox) {
         successBox.textContent = 'Check your email for a password reset link. It may be in your spam folder.';
@@ -8087,11 +8222,11 @@ window.IronLog = {
     if (pendingSignOut) return;
     const guestPass = sessionStorage.getItem('il_guest_pass');
     sessionStorage.removeItem('il_guest_pass');
+    closeModal();
     pendingSignOut = signOutUser();
     try {
       await pendingSignOut;
       disconnectSync();
-      closeModal();
       showToast('Signed out on this device.');
     } catch (err) {
       if (guestPass) sessionStorage.setItem('il_guest_pass', guestPass);

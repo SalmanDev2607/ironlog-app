@@ -214,3 +214,35 @@ test('editing the date of a synced workout preserves its identity instead of add
   assert.equal(merged.s[0].d, '2026-12-03');
   assert.equal(merged.s[0].n, 'Corrected');
 });
+
+test('measurements entered separately on the same day merge without replacing another field', async () => {
+  const { normalizeState, getState, saveState, mergeTrainingStates } = await stateModule;
+  const date = '2026-12-08';
+  const day = 'm:' + date;
+  const initial = normalizeState({ m: [{ d: date, v: { chest: 90, waist: 80 } }] });
+  disk.set('il', JSON.stringify(initial));
+  (await stateModule).loadState();
+  getState().m[0].v.chest = 92;
+  assert.equal(saveState(), true);
+  const mine = normalizeState(JSON.parse(disk.get('il')));
+  const theirs = normalizeState({
+    m: [{ d: date, v: { chest: 90, waist: 79, calf: 36 } }],
+    _sync: { [day]: Date.now() + 50, [day + ':chest']: 1, [day + ':waist']: Date.now() + 50, [day + ':calf']: Date.now() + 50 }
+  });
+  assert.deepEqual(mergeTrainingStates(mine, theirs).m[0].v, { chest: 92, waist: 79, calf: 36 });
+  assert.deepEqual(mergeTrainingStates(theirs, mine).m[0].v, { chest: 92, waist: 79, calf: 36 });
+});
+
+test('a partial check-in preserves the latest value for each measurement in projections', async () => {
+  const { getLatestMeasurements, getMuscleScore } = await import('../js/exercises.js');
+  const { getState, updateProjection } = await stateModule;
+  const state = getState();
+  state.p = { g: 'm', h: 178, w: 75, l: 'i', o: 'gain', pri: [] };
+  state.m = [{ d: '2026-12-08', v: { chest: 93 } }, { d: '2026-12-10', v: { waist: 82 } }];
+  assert.deepEqual(getLatestMeasurements(state), { waist: 82, chest: 93 });
+  assert.ok(getMuscleScore('chest', state) > 0);
+  updateProjection({ renewDate: true });
+  assert.equal(state.pr.d, '2026-12-10');
+  assert.ok(state.pr.e.chest > 93);
+  assert.ok(state.pr.e.waist > 82);
+});

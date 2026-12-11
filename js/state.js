@@ -1,6 +1,6 @@
 // IronLog State Management & Persistence
 
-import { MEASUREMENT_KEYS, MUSCLE_GROUPS, MUSCLE_TO_MEASUREMENT, getMuscleScore, getLocalDate } from './exercises.js';
+import { MEASUREMENT_KEYS, MUSCLE_GROUPS, MUSCLE_TO_MEASUREMENT, getMuscleScore, getLocalDate, getLatestMeasurements } from './exercises.js';
 
 const STORAGE_KEY = 'il';
 const ACCOUNT_KEY = 'il.local-account';
@@ -171,7 +171,9 @@ function isRoutineId(id) {
 }
 
 function isSyncKey(key) {
+  const [type, date, field] = key.split(':');
   return SYNC_FIELDS.includes(key) || /^[wm]:\d{4}-\d{2}-\d{2}$/.test(key) ||
+    (type === 'm' && validDate(date) && MEASUREMENT_KEYS.includes(field)) ||
     (key.startsWith('s:') && key.length < 240) || (key.startsWith('routines:') && isRoutineId(key.slice(9)));
 }
 
@@ -243,10 +245,35 @@ function syncCollection(state, key) {
   return new Map(state[key].map(entry => [key === 's' ? workoutKey(entry) : entry.d, entry]));
 }
 
-function mergeCollection(local, remote, key) {
+function mergeMeasurementFields(a, b, local, remote, mergedClocks) {
+  const dayKey = `m:${a.d}`;
+  const values = {};
+  for (const field of MEASUREMENT_KEYS) {
+    const key = `${dayKey}:${field}`;
+    const mine = a.v[field];
+    const theirs = b.v[field];
+    if (mine === undefined && theirs === undefined) continue;
+    const mineAt = local._sync[key] ?? (mine !== undefined ? local._sync[dayKey] ?? 0 : 0);
+    const theirsAt = remote._sync[key] ?? (theirs !== undefined ? remote._sync[dayKey] ?? 0 : 0);
+    let value;
+    if (mineAt > theirsAt) value = mine;
+    else if (theirsAt > mineAt) value = theirs;
+    else if (mine !== undefined && theirs !== undefined && mineAt) value = Math.max(mine, theirs);
+    else value = mine ?? theirs;
+    if (value !== undefined) values[field] = value;
+    if (mineAt || theirsAt) mergedClocks[key] = Math.max(mineAt, theirsAt);
+  }
+  return { d: a.d, v: values };
+}
+
+function mergeCollection(local, remote, key, mergedClocks) {
   const mine = syncCollection(local, key);
   const theirs = syncCollection(remote, key);
   for (const id of new Set([...mine.keys(), ...theirs.keys()])) {
+    if (key === 'm' && mine.has(id) && theirs.has(id)) {
+      mine.set(id, mergeMeasurementFields(mine.get(id), theirs.get(id), local, remote, mergedClocks));
+      continue;
+    }
     const clock = `${key}:${id}`;
     const mineAt = local._sync[clock] || 0;
     const theirsAt = remote._sync[clock] || 0;
@@ -271,7 +298,7 @@ export function mergeTrainingStates(local, remote) {
     const theirsAt = remote._sync[key] || 0;
     if (theirsAt > mineAt || (!mineAt && !theirsAt && local[key] === DEFAULT_STATE[key])) merged[key] = remote[key];
   }
-  for (const key of ['w', 'm', 's', 'routines']) merged[key] = mergeCollection(local, remote, key);
+  for (const key of ['w', 'm', 's', 'routines']) merged[key] = mergeCollection(local, remote, key, merged._sync);
   merged.customExercises = { ...remote.customExercises, ...local.customExercises };
   return merged;
 }
@@ -292,7 +319,18 @@ function stampLocalChanges() {
     const previous = syncCollection(savedState, key);
     const latest = syncCollection(AppState, key);
     for (const id of new Set([...previous.keys(), ...latest.keys()])) {
-      if (!sameStateValue(previous.get(id), latest.get(id))) stamp(`${key}:${id}`);
+      const before = previous.get(id);
+      const after = latest.get(id);
+      if (sameStateValue(before, after)) continue;
+      const clock = `${key}:${id}`;
+      if (key === 'm' && after) {
+        for (const field of MEASUREMENT_KEYS) {
+          const fieldClock = `${clock}:${field}`;
+          if (before?.v[field] !== after.v[field]) stamp(fieldClock);
+          else if (after.v[field] !== undefined) AppState._sync[fieldClock] ??= AppState._sync[clock] || 1;
+        }
+      }
+      stamp(clock);
     }
   }
 }
@@ -404,8 +442,7 @@ export function parseLengthInput(inputVal, unit = AppState.u) {
  */
 export function updateProjection({ renewDate = false } = {}) {
   if (!AppState.p || !AppState.m.length) return;
-  const lastM = AppState.m[AppState.m.length - 1].v;
-  if (!lastM) return;
+  const lastM = getLatestMeasurements(AppState);
 
   const baseGainRates = { b: 0.006, i: 0.003, a: 0.0015 };
   const rate = (baseGainRates[AppState.p.l] || 0.003) * (AppState.p.o === 'lose' ? 0.5 : 1.0);
@@ -414,7 +451,7 @@ export function updateProjection({ renewDate = false } = {}) {
   MEASUREMENT_KEYS.forEach(k => {
     if (!positiveNumber(lastM[k])) return;
     const muscle = MUSCLE_GROUPS.find(m => MUSCLE_TO_MEASUREMENT[m] === k);
-    const score = muscle ? getMuscleScore(muscle, AppState) : 1;
+    const score = muscle ? getMuscleScore(muscle, AppState, lastM) : 1;
     const isPriority = (AppState.p.pri || []).some(m => MUSCLE_TO_MEASUREMENT[m] === k);
     const lagBoost = (score && score < 0.93) || isPriority ? 1.5 : 1.0;
 
@@ -438,7 +475,7 @@ export function updateProjection({ renewDate = false } = {}) {
 
   const currentW = getLatestWeight();
   AppState.pr = {
-    d: renewDate ? getTodayDate() : (AppState.pr?.d || getTodayDate()),
+    d: renewDate ? AppState.m.at(-1).d : (AppState.pr?.d || AppState.m.at(-1).d),
     e: expected,
     wt: +Math.max(1, currentW + weightChangeForecast).toFixed(1)
   };

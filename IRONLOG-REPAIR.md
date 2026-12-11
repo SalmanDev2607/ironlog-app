@@ -1,6 +1,6 @@
 # IronLog maintenance report
 
-December 10, 2026
+December 10–11, 2026
 
 The production site is [IronLog on GitHub Pages](https://salmandev2607.github.io/ironlog-app/). The repository is [SalmanDev2607/ironlog-app](https://github.com/SalmanDev2607/ironlog-app). The configured personal SSH key authenticated as `SalmanDev2607`.
 
@@ -17,6 +17,12 @@ The production site is [IronLog on GitHub Pages](https://salmandev2607.github.io
 - An automated WCAG scan at 320 px passed the landing page, profile setup, workout screen with and without the rest timer, training history in both themes, and light settings. Fixes included meaningful calendar button names, labeled controls, and higher-contrast text in light mode.
 - The development server and Docker image serve public app files only. The built container was checked for the public pages, app script, service worker, and responses denying access to private workspace files.
 - A real local Supabase test also checked concurrent reconnect. Two browsers saved different offline workouts and both saw all three sessions after syncing without duplicate records.
+
+## December 11 follow-up
+
+- Weight entries can be added or corrected for earlier dates. Body measurements accept partial check-ins, retain the latest value for each measurement, and preserve edits when switching units. Independent same-day measurements merge by field during sync.
+- The overnight runner recorded 30 passing unit and Chrome cycles over about two and a half hours. Eight of ten local Supabase cycles passed. The two timeouts led to fixes for a pending sign-out closing the reset dialog and a refresh request attaching to an older in-flight sync.
+- Cloud backup now refreshes when you return to an open tab. If you request a refresh during an existing sync, IronLog queues one more read and waits for it before reporting the result.
 
 Research focused on fast logging and repeatable workouts in [Strong’s workout templates](https://help.strongapp.io/article/105-about-templates), previous performance and records in [Hevy’s feature guide](https://help.hevyapp.com/hc/en-us/articles/33106320824727-Everything-You-Need-to-Know-About-the-Hevy-App-2026-Features-Guide), and date-based workout review in [FitNotes](https://www.fitnotesapp.com/progress_tracking/).
 

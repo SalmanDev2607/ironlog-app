@@ -1192,17 +1192,28 @@ export function getScheduledWorkout(state, date = new Date()) {
 /**
  * Calculates current proportion score (ratio of actual to golden target)
  */
-export function getMuscleScore(muscle, state) {
-  if (!state || !state.p || !state.m || !state.m.length) return null;
-  const lastM = state.m[state.m.length - 1].v;
-  if (!lastM) return null;
+export function getLatestMeasurements(state) {
+  const latest = {};
+  const entries = state?.m || [];
+  for (let i = entries.length - 1; i >= 0; i--) {
+    for (const key of MEASUREMENT_KEYS) {
+      const value = entries[i].v?.[key];
+      if (!(key in latest) && Number.isFinite(value) && value > 0) latest[key] = value;
+    }
+    if (Object.keys(latest).length === MEASUREMENT_KEYS.length) break;
+  }
+  return latest;
+}
+
+export function getMuscleScore(muscle, state, measurements = getLatestMeasurements(state)) {
+  if (!state?.p) return null;
   const k = MUSCLE_TO_MEASUREMENT[muscle];
   if (!k) return null;
   const gender = state.p.g === 'f' ? 'f' : 'm';
   const ratio = GOLDEN_RATIOS[gender][k];
-  if (!ratio || !state.p.h || !Number.isFinite(lastM[k])) return null;
+  if (!ratio || !state.p.h || !Number.isFinite(measurements[k])) return null;
   const target = state.p.h * ratio;
-  return lastM[k] / target;
+  return measurements[k] / target;
 }
 
 /**
@@ -1244,8 +1255,8 @@ export function getMuscleRecovery(muscle, state, exercisesDict = DEFAULT_EXERCIS
 /**
  * Determines target sets for today based on lag status & priority
  */
-export function getTargetSets(muscle, state) {
-  const score = getMuscleScore(muscle, state);
+export function getTargetSets(muscle, state, measurements) {
+  const score = getMuscleScore(muscle, state, measurements);
   let baseSets = 3;
   if (score !== null) {
     if (score < 0.93) {

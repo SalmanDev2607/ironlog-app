@@ -50,13 +50,14 @@ function canonicalJson(value) {
   });
 }
 
-async function synchronize(client, userId) {
+async function synchronize(client, job) {
+  const { userId } = job;
   try {
     setSyncStatus(SYNC_STATUS.SYNCING);
     for (let attempt = 0; attempt < 3; attempt++) {
       const { data, error } = await client.from('user_data')
         .select('state, updated_at').eq('user_id', userId).maybeSingle();
-      if (currentUser?.id !== userId) return false;
+      if (activeSync !== job) return false;
       if (error) throw error;
 
       const local = getState();
@@ -76,25 +77,25 @@ async function synchronize(client, userId) {
           const update = client.from('user_data').update(row).eq('user_id', userId);
           const matched = data.updated_at == null ? update.is('updated_at', null) : update.eq('updated_at', data.updated_at);
           const result = await matched.select('user_id').maybeSingle();
-          if (currentUser?.id !== userId) return false;
+          if (activeSync !== job) return false;
           if (result.error) throw result.error;
           if (!result.data) continue;
         } else {
           const result = await client.from('user_data').insert(row);
-          if (currentUser?.id !== userId) return false;
+          if (activeSync !== job) return false;
           if (result.error?.code === '23505') continue;
           if (result.error) throw result.error;
         }
       }
 
       lastSyncedTime = new Date();
-      setSyncStatus(pushTimer ? SYNC_STATUS.PENDING : SYNC_STATUS.SYNCED);
+      setSyncStatus(pushTimer || job.requested ? SYNC_STATUS.PENDING : SYNC_STATUS.SYNCED);
       return true;
     }
     throw new Error('Another device updated this backup. Try syncing again.');
   } catch (err) {
     console.warn('Cloud sync failed:', err.message);
-    if (currentUser?.id === userId) setSyncStatus(navigator.onLine ? SYNC_STATUS.ERROR : SYNC_STATUS.OFFLINE);
+    if (activeSync === job) setSyncStatus(navigator.onLine ? SYNC_STATUS.ERROR : SYNC_STATUS.OFFLINE);
     return false;
   }
 }
@@ -107,16 +108,28 @@ export async function pullFromCloud() {
   const client = getClient();
   const userId = currentUser?.id;
   if (!client || !userId) return false;
-  if (activeSync?.userId === userId) return activeSync.promise;
-
   clearTimeout(pushTimer);
   pushTimer = undefined;
-  const promise = synchronize(client, userId);
-  activeSync = { userId, promise };
+  if (activeSync?.userId === userId) {
+    activeSync.requested = true;
+    return activeSync.promise;
+  }
+
+  const job = { userId, requested: false, promise: null };
+  activeSync = job;
+  job.promise = Promise.resolve().then(async () => {
+    if (activeSync !== job) return false;
+    let success;
+    do {
+      job.requested = false;
+      success = await synchronize(client, job);
+    } while (job.requested && activeSync === job && navigator.onLine);
+    return activeSync === job && success;
+  });
   try {
-    return await promise;
+    return await job.promise;
   } finally {
-    if (activeSync?.promise === promise) activeSync = null;
+    if (activeSync === job) activeSync = null;
   }
 }
 
@@ -129,9 +142,8 @@ function scheduleCloudPush() {
     return;
   }
   setSyncStatus(SYNC_STATUS.PENDING);
-  pushTimer = setTimeout(async () => {
-    // Let any read/write in flight finish before sending subsequent changes.
-    await activeSync?.promise;
+  pushTimer = setTimeout(() => {
+    pushTimer = undefined;
     pullFromCloud();
   }, 1500);
 }
@@ -140,6 +152,7 @@ function applyAuthUser(user) {
   if (user?.id === currentUser?.id && (user || !getLocalAccount())) return;
   clearTimeout(pushTimer);
   pushTimer = undefined;
+  activeSync = null;
   if (user) switchLocalAccount(user.id);
   else if (getLocalAccount()) switchLocalAccount(null);
   currentUser = user || null;
@@ -187,4 +200,7 @@ export function initSync(onUpdateCallback) {
     else connectSync();
   });
   window.addEventListener('offline', () => setSyncStatus(SYNC_STATUS.OFFLINE));
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible' && navigator.onLine && currentUser) pullFromCloud();
+  });
 }

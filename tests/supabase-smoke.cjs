@@ -102,9 +102,10 @@ async function linkFor(email, subject) {
     for (const page of [first, second]) {
       await page.getByRole('button', { name: 'Settings', exact: true }).click();
       await page.getByRole('button', { name: 'Sync now' }).click();
+      await page.getByText('Synced', { exact: true }).first().waitFor();
     }
-    await first.getByRole('button', { name: 'Sync now' }).click();
     for (const page of [first, second]) {
+      await page.getByRole('button', { name: 'Sync now' }).click();
       await page.getByRole('button', { name: 'Progress', exact: true }).click();
       await page.locator('.history-item').filter({ hasText: 'Legs A' }).waitFor();
       await page.locator('.history-item').filter({ hasText: 'Pull A' }).waitFor();
