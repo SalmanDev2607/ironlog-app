@@ -82,3 +82,28 @@ test('plan preferences and an active prescription survive backups and cloud merg
   assert.deepEqual(merged.a.planDay.targets, day.targets);
   assert.deepEqual(merged.a.exerciseIds, day.ids);
 });
+
+test('an own plan uses recurring routines and respects dated overrides', async () => {
+  const { DEFAULT_PLAN, getScheduledRoutineId, getTrainingSchedule } = await planner;
+  const { normalizeState, mergeTrainingStates } = await stateModule;
+  const monday = new Date(2026, 11, 7, 12);
+  const tuesday = new Date(2026, 11, 8, 12);
+  const target = { sets: 4, min: 5, max: 5, rest: 150, bodyweight: false };
+  const routines = { routine_strength: { name: 'My strength day', exerciseIds: ['bp', 'custom_leg'],
+    targets: { custom_leg: target, sq: target } } };
+  const plan = { ...DEFAULT_PLAN, source: 'own' };
+  const own = normalizeState({ plan, routines, routineSchedule: { 1: 'routine_strength', 9: 'routine_strength', 3: 'invalid' } });
+  assert.deepEqual(own.routineSchedule, { 1: 'routine_strength' });
+  assert.equal(own.plan.source, 'own');
+  assert.equal(getScheduledRoutineId(own, monday), 'routine_strength');
+  assert.deepEqual(getTrainingSchedule(own, monday), ['My strength day', ['bp', 'custom_leg'],
+    { targets: { custom_leg: target }, minutes: 0, activity: 0 }]);
+  assert.equal(getTrainingSchedule(own, tuesday), null);
+  assert.equal(getTrainingSchedule({ ...own, routines: {} }, monday), null);
+  assert.equal(getTrainingSchedule({ ...own, ov: { d: '2026-12-07', i: -1 } }, monday), null);
+  assert.equal(getScheduledRoutineId({ ...own, ov: { d: '2026-12-07', i: 0 } }, monday), null);
+  assert.equal(getTrainingSchedule({ ...own, ov: { d: '2026-12-07', i: 0 } }, monday)[0], 'Push A');
+  const cloud = normalizeState({ plan, routines, routineSchedule: { 1: 'routine_strength' }, _sync: { plan: 2, routineSchedule: 2 } });
+  const merged = mergeTrainingStates(normalizeState({ plan: DEFAULT_PLAN, _sync: { plan: 1 } }), cloud);
+  assert.deepEqual(getTrainingSchedule(merged, monday), getTrainingSchedule(own, monday));
+});

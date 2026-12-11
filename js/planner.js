@@ -57,7 +57,9 @@ export function normalizePlan(value) {
     .sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
   if (!days.length || days.length > 6 || !Object.hasOwn(PLAN_EQUIPMENT, value.equipment) || !PLAN_MINUTES.includes(value.minutes)) return null;
   const avoid = Array.isArray(value.avoid) ? [...new Set(value.avoid)].filter(id => PLAN_EXERCISE_IDS.has(id)).sort() : [];
-  return { days, equipment: value.equipment, minutes: value.minutes, avoid };
+  const plan = { days, equipment: value.equipment, minutes: value.minutes, avoid };
+  if (value.source === 'own') plan.source = 'own';
+  return plan;
 }
 
 export function getPlanExerciseOptions(equipment) {
@@ -160,20 +162,39 @@ export function getPersonalizedWeek(state) {
 }
 
 export function getTrainingSchedule(state, date = new Date()) {
+  const id = getScheduledRoutineId(state, date);
+  if (id) {
+    const routine = state.routines[id];
+    const workout = [routine.name, routine.exerciseIds];
+    if (routine.targets) workout.push({ targets: routine.targets, minutes: 0, activity: 0 });
+    return workout;
+  }
   const override = state.ov;
-  const hasOverride = override?.d === getLocalDate(date) &&
-    (Number.isInteger(override.i) || Object.hasOwn(state.routines || {}, override.r));
-  if (hasOverride || !state.plan) return getScheduledWorkout(state, date);
+  if ((override?.d === getLocalDate(date) && Number.isInteger(override.i)) || !state.plan) return getScheduledWorkout(state, date);
+  if (state.plan.source === 'own') return null;
   const planDay = getPersonalizedWeek(state).find(session => session.day === date.getDay());
   return planDay?.ids.length ? [planDay.name, planDay.ids, planDay] : null;
 }
 
-export function cleanPlanTargets(raw) {
+export function getScheduledRoutineId(state, date = new Date()) {
+  const override = state.ov;
+  if (override?.d === getLocalDate(date)) {
+    if (Object.hasOwn(state.routines || {}, override.r)) return override.r;
+    if (Number.isInteger(override.i)) return null;
+  }
+  if (state.plan?.source !== 'own') return null;
+  const id = state.routineSchedule?.[date.getDay()];
+  return Object.hasOwn(state.routines || {}, id) ? id : null;
+}
+
+export function cleanPlanTargets(raw, exerciseIds) {
   if (!raw || typeof raw !== 'object') return {};
+  const allowed = new Set(exerciseIds);
   return Object.fromEntries(Object.entries(raw).filter(([id, target]) =>
-    Object.hasOwn(DEFAULT_EXERCISES, id) && target &&
-    Number.isInteger(target.sets) && target.sets >= 1 && target.sets <= 5 &&
+    allowed.has(id) && target &&
+    Number.isInteger(target.sets) && target.sets >= 1 && target.sets <= 30 &&
     Number.isInteger(target.min) && Number.isInteger(target.max) && target.min > 0 && target.max >= target.min &&
-    target.max <= 30 && [60, 90].includes(target.rest) && typeof target.bodyweight === 'boolean'
+    target.max <= 100 && Number.isInteger(target.rest) && target.rest >= 5 && target.rest <= 900 &&
+    typeof target.bodyweight === 'boolean'
   ).map(([id, { sets, min, max, rest, bodyweight }]) => [id, { sets, min, max, rest, bodyweight }]));
 }

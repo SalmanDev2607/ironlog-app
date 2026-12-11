@@ -542,14 +542,11 @@ th {
   box-shadow: 0 6px 20px rgba(0, 0, 0, 0.4);
   z-index: 120;
   pointer-events: none;
-  animation: toastFade 2.6s ease forwards;
+  animation: toastEnter 0.2s ease-out;
 }
 
-@keyframes toastFade {
-  0% { opacity: 0; transform: translate(-50%, 10px); }
-  10% { opacity: 1; transform: translate(-50%, 0); }
-  85% { opacity: 1; transform: translate(-50%, 0); }
-  100% { opacity: 0; transform: translate(-50%, -10px); }
+@keyframes toastEnter {
+  from { transform: translate(-50%, 10px); }
 }
 
 /* Exercise Library List */
@@ -1171,8 +1168,9 @@ body { max-width: 760px; }
 .previous-set > b { color: var(--tx); margin-inline: 4px; }
 .dialog-actions { margin-top: 16px; }
 .routine-library, .routine-exercises, .exercise-sets-history { padding: 0; margin: 12px 0; list-style: none; }
-.routine-library li, .routine-exercises li { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--bd); }
-.routine-library li > div:first-child, .routine-exercises li > span { overflow-wrap: anywhere; min-width: 0; }
+.routine-library li, .routine-exercises li { gap: 8px; padding: 8px 0; border-bottom: 1px solid var(--bd); }
+.routine-library li { display: flex; justify-content: space-between; align-items: center; }
+.routine-library li > div:first-child { overflow-wrap: anywhere; min-width: 0; }
 .routine-library .data-actions { flex-shrink: 0; }
 .routine-exercises button:disabled { cursor: default; opacity: .35; }
 .history-filter { margin-bottom: 8px; }
@@ -1229,7 +1227,7 @@ body { max-width: 760px; }
 body:not(.show-training-assistant) .chat-fab,
 body:has(.rest-timer-bar) .chat-fab { display: none; }
 body:has(.rest-timer-bar) { padding-bottom: calc(160px + env(safe-area-inset-bottom)); }
-.toast-notice { max-width: min(calc(100% - 32px), 450px); width: max-content; animation-duration: 4.2s; }
+.toast-notice { max-width: min(calc(100% - 32px), 450px); width: max-content; }
 body:has(.rest-timer-bar) .toast-notice { bottom: calc(150px + env(safe-area-inset-bottom)); }
 
 @media (min-width: 680px) {
@@ -1290,6 +1288,33 @@ body:has(.rest-timer-bar) .toast-notice { bottom: calc(150px + env(safe-area-ins
 .plan-avoid label { display: flex; align-items: center; gap: 8px; padding: 5px 0; margin: 0; text-transform: none; }
 .plan-avoid input { width: auto; accent-color: var(--ac); }
 .plan-session-time { margin: 4px 0 0; }
+.plan-paths { display: grid; gap: 10px; margin-top: 16px; }
+.plan-paths section {
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--bd);
+  border-radius: 10px;
+  background: var(--bg);
+}
+.plan-paths h3, .plan-preview h3 { margin: 0; }
+.plan-paths p, .plan-preview > p { margin: 4px 0 10px; }
+.plan-session { padding: 8px 0; border-bottom: 1px solid var(--bd); }
+.plan-session li:last-child { border-bottom: 0; }
+.plan-session li b { min-width: 0; overflow-wrap: anywhere; }
+.plan-session li span { flex: 0 1 48%; }
+.routine-schedule {
+  display: grid;
+  grid-template-columns: minmax(0, auto) minmax(0, 1fr);
+  gap: 8px 12px;
+  align-items: center;
+  margin: 12px 0;
+}
+.routine-schedule label { margin: 0; text-transform: none; }
+.routine-schedule select { min-width: 0; }
+.routine-exercises li { display: grid; }
+.routine-exercise-heading > b { min-width: 0; overflow-wrap: anywhere; }
+.routine-targets { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; }
+.routine-targets label { margin-top: 0; }
 
   </style>
 </head>
@@ -2867,7 +2892,9 @@ function normalizePlan(value) {
     .sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
   if (!days.length || days.length > 6 || !Object.hasOwn(PLAN_EQUIPMENT, value.equipment) || !PLAN_MINUTES.includes(value.minutes)) return null;
   const avoid = Array.isArray(value.avoid) ? [...new Set(value.avoid)].filter(id => PLAN_EXERCISE_IDS.has(id)).sort() : [];
-  return { days, equipment: value.equipment, minutes: value.minutes, avoid };
+  const plan = { days, equipment: value.equipment, minutes: value.minutes, avoid };
+  if (value.source === 'own') plan.source = 'own';
+  return plan;
 }
 
 function getPlanExerciseOptions(equipment) {
@@ -2970,21 +2997,40 @@ function getPersonalizedWeek(state) {
 }
 
 function getTrainingSchedule(state, date = new Date()) {
+  const id = getScheduledRoutineId(state, date);
+  if (id) {
+    const routine = state.routines[id];
+    const workout = [routine.name, routine.exerciseIds];
+    if (routine.targets) workout.push({ targets: routine.targets, minutes: 0, activity: 0 });
+    return workout;
+  }
   const override = state.ov;
-  const hasOverride = override?.d === getLocalDate(date) &&
-    (Number.isInteger(override.i) || Object.hasOwn(state.routines || {}, override.r));
-  if (hasOverride || !state.plan) return getScheduledWorkout(state, date);
+  if ((override?.d === getLocalDate(date) && Number.isInteger(override.i)) || !state.plan) return getScheduledWorkout(state, date);
+  if (state.plan.source === 'own') return null;
   const planDay = getPersonalizedWeek(state).find(session => session.day === date.getDay());
   return planDay?.ids.length ? [planDay.name, planDay.ids, planDay] : null;
 }
 
-function cleanPlanTargets(raw) {
+function getScheduledRoutineId(state, date = new Date()) {
+  const override = state.ov;
+  if (override?.d === getLocalDate(date)) {
+    if (Object.hasOwn(state.routines || {}, override.r)) return override.r;
+    if (Number.isInteger(override.i)) return null;
+  }
+  if (state.plan?.source !== 'own') return null;
+  const id = state.routineSchedule?.[date.getDay()];
+  return Object.hasOwn(state.routines || {}, id) ? id : null;
+}
+
+function cleanPlanTargets(raw, exerciseIds) {
   if (!raw || typeof raw !== 'object') return {};
+  const allowed = new Set(exerciseIds);
   return Object.fromEntries(Object.entries(raw).filter(([id, target]) =>
-    Object.hasOwn(DEFAULT_EXERCISES, id) && target &&
-    Number.isInteger(target.sets) && target.sets >= 1 && target.sets <= 5 &&
+    allowed.has(id) && target &&
+    Number.isInteger(target.sets) && target.sets >= 1 && target.sets <= 30 &&
     Number.isInteger(target.min) && Number.isInteger(target.max) && target.min > 0 && target.max >= target.min &&
-    target.max <= 30 && [60, 90].includes(target.rest) && typeof target.bodyweight === 'boolean'
+    target.max <= 100 && Number.isInteger(target.rest) && target.rest >= 5 && target.rest <= 900 &&
+    typeof target.bodyweight === 'boolean'
   ).map(([id, { sets, min, max, rest, bodyweight }]) => [id, { sets, min, max, rest, bodyweight }]));
 }
 
@@ -3017,6 +3063,7 @@ const DEFAULT_STATE = {
   hapticsEnabled: true,
   customExercises: {},
   routines: {},
+  routineSchedule: null, // Weekday to routine ID
   _sync: {}
 };
 
@@ -3027,7 +3074,7 @@ let onSaveListener = null;
 let lastStoredJson = null;
 let storageError = null;
 
-const SYNC_FIELDS = ['p', 'plan', 'u', 'wu', 'theme', 'restTimerDuration', 'soundEnabled', 'hapticsEnabled', 'pr', 'c'];
+const SYNC_FIELDS = ['p', 'plan', 'u', 'wu', 'theme', 'restTimerDuration', 'soundEnabled', 'hapticsEnabled', 'pr', 'c', 'routineSchedule'];
 const DEVICE_FIELDS = ['a', 'ov', 'x'];
 
 function getTodayDate(date = new Date()) {
@@ -3064,7 +3111,7 @@ function cleanWorkout(workout) {
   if (Array.isArray(workout.exerciseIds)) clean.exerciseIds = cleanExerciseIds(workout.exerciseIds);
   else delete clean.exerciseIds;
   if (workout.planDay && clean.exerciseIds) {
-    const targets = cleanPlanTargets(workout.planDay.targets);
+    const targets = cleanPlanTargets(workout.planDay.targets, clean.exerciseIds);
     const minutes = workout.planDay.minutes;
     if (Object.keys(targets).length && Number.isInteger(minutes) && minutes >= 0 && minutes <= 75) {
       clean.planDay = { targets, minutes, activity: workout.planDay.activity === 10 ? 10 : 0 };
@@ -3150,8 +3197,16 @@ function normalizeState(raw) {
       if (!isRoutineId(id) || !isRecord(routine) || typeof routine.name !== 'string') continue;
       const name = routine.name.trim().slice(0, 60);
       const ids = cleanExerciseIds(routine.exerciseIds);
-      if (name && ids.length) state.routines[id] = { name, exerciseIds: ids };
+      if (!name || !ids.length) continue;
+      const targets = cleanPlanTargets(routine.targets, ids);
+      state.routines[id] = { name, exerciseIds: ids };
+      if (Object.keys(targets).length) state.routines[id].targets = targets;
     }
+  }
+  if (isRecord(raw.routineSchedule)) {
+    const schedule = Object.fromEntries(Object.entries(raw.routineSchedule)
+      .filter(([day, id]) => /^[0-6]$/.test(day) && isRoutineId(id)));
+    if (Object.keys(schedule).length) state.routineSchedule = schedule;
   }
   if (isRecord(raw._sync)) {
     state._sync = Object.fromEntries(Object.entries(raw._sync).filter(([key, time]) =>
@@ -4317,11 +4372,11 @@ Open the Progress tab to see the front and back recovery map.`
   },
   {
     id: 'workout_splits',
-    title: '15 Workout Splits & Custom Daily Routines',
+    title: 'IronLog Plans & Custom Routines',
     category: 'splits',
     keywords: ['workout', 'routine', 'split', 'splits', 'ppl', 'push', 'pull', 'legs', 'upper', 'lower', 'arnold', 'full', 'body', 'schedule'],
     content: `IronLog can plan workouts around your goal, experience, training days, equipment, available time, and exercises you want to leave out.
-Use Edit training plan on the Today tab to adjust those preferences. The fat-loss goal keeps resistance work and may set aside time for optional activity. Workout plan also offers built-in templates, saved routines, and a rest day.`
+Open Browse training plans on Today to preview the recommended week and choose Use this plan when you are ready. The fat-loss goal keeps resistance work and may set aside time for optional activity. To follow your own plan, choose Use my own plan and open My routines to build routines or set a repeatable weekly schedule. You can also pick a built-in template for today.`
   },
   {
     id: 'exercise_library',
@@ -4832,7 +4887,9 @@ function buildLiveUserContext() {
   const dayAfterTomorrowDate = dateWithOffset(now, 2);
   const getPlan = date => {
     const plan = getTrainingSchedule(state, date);
-    return [plan?.[0] || 'Rest Day', (plan?.[1] || []).map(id => DEFAULT_EXERCISES[id]?.name || id)];
+    const unassigned = state.plan?.source === 'own' && !(state.ov?.d === getTodayDate(date) && state.ov?.i === -1);
+    return [plan?.[0] || (unassigned ? 'No workout scheduled' : 'Rest Day'),
+      (plan?.[1] || []).map(id => state.customExercises[id]?.name || DEFAULT_EXERCISES[id]?.name || id)];
   };
   const [todaySplitName, todayExercises] = getPlan(now);
   const [tomorrowSplitName, tomorrowExercises] = getPlan(dateWithOffset(now, 1));
@@ -4851,10 +4908,10 @@ function buildLiveUserContext() {
 [LIVE USER APPLICATION STATE]
 - Today's Date: ${todayStr}
 - Today's Scheduled Split: ${todaySplitName}
-- Today's Movements: ${todayExercises.join(', ') || 'None (Rest Day)'}
+- Today's Movements: ${todayExercises.join(', ') || 'None scheduled'}
 - Tomorrow's Scheduled Split: ${tomorrowSplitName}
-- Tomorrow's Movements: ${tomorrowExercises.join(', ') || 'None (Rest Day)'}
-- Day After Tomorrow (${dayAfterTomorrowDate.toLocaleDateString(undefined, { weekday: 'long' })}): ${dayAfterTomorrowSplitName} (${dayAfterTomorrowExercises.join(', ') || 'Rest Day'})
+- Tomorrow's Movements: ${tomorrowExercises.join(', ') || 'None scheduled'}
+- Day After Tomorrow (${dayAfterTomorrowDate.toLocaleDateString(undefined, { weekday: 'long' })}): ${dayAfterTomorrowSplitName} (${dayAfterTomorrowExercises.join(', ') || 'None scheduled'})
 - Active Session: ${activeStatus}
 - Latest Logged Body Weight: ${formatWeight(latestWeight, unit)} ${unit}
 - Length Unit: ${lenUnit}
@@ -5055,15 +5112,22 @@ function resolveWorkoutScheduleQuery(query, date = new Date()) {
   const isToday = getTodayDate(target) === getTodayDate(date);
   const active = isToday ? state.a : null;
   const workout = active?.exerciseIds ? [active.n || 'Workout', active.exerciseIds, active.planDay] : getTrainingSchedule(state, target);
-  if (!workout) return `**${label} is scheduled as a Rest Day.** You can choose a different workout on the Today tab.`;
+  if (!workout) {
+    if (state.plan?.source === 'own' && !(state.ov?.d === getTodayDate(target) && state.ov?.i === -1)) {
+      return `**No workout is scheduled for ${label.toLowerCase()}.** Choose a routine on Today or set your weekly schedule in My routines.`;
+    }
+    return `**${label} is scheduled as a Rest Day.** You can choose a different workout on the Today tab.`;
+  }
   const [name, planned, session] = workout;
   const mods = state.x?.d === (active?.d || getTodayDate(target)) ? state.x : null;
   const logged = new Set(active?.sets?.map(set => set.ex));
   const exercises = [...new Set([...planned, ...(mods?.add || []), ...logged])].filter(id => !mods?.rm.includes(id) || logged.has(id));
   const details = exercises.map(id => {
+    const name = state.customExercises[id]?.name || DEFAULT_EXERCISES[id]?.name || id;
     const prescription = session?.targets[id];
-    return `• **${state.customExercises[id]?.name || DEFAULT_EXERCISES[id]?.name || id}**${prescription
-      ? ` · ${prescription.sets} sets of ${prescription.min}–${prescription.max}` : ''}`;
+    if (!prescription) return `• **${name}**`;
+    const range = prescription.min === prescription.max ? prescription.min : `${prescription.min}–${prescription.max}`;
+    return `• **${name}** · ${prescription.sets} sets of ${range} · ${prescription.rest}s rest`;
   });
   if (session?.activity) details.push(`Optional activity · ${session.activity} minutes`);
   return `**${label}'s Scheduled Routine: ${name}**\n\n${details.join('\n')}`;
@@ -5986,6 +6050,7 @@ function openModal(htmlContent) {
   md.style.display = 'flex';
   md.classList.add('show');
   mb.setAttribute('aria-label', mb.querySelector('h2')?.textContent || 'IronLog dialog');
+  mb.scrollTop = 0;
   mb.focus();
 }
 
@@ -6003,7 +6068,7 @@ document.addEventListener('keydown', event => {
   if (!$('md')?.classList.contains('show')) return;
   if (event.key === 'Escape') closeModal();
   if (event.key !== 'Tab') return;
-  const controls = [...modal.querySelectorAll('button, a[href], input, select, textarea')]
+  const controls = [...modal.querySelectorAll('button, a[href], input, select, textarea, summary')]
     .filter(control => !control.disabled && control.getClientRects().length);
   const first = controls[0];
   const last = controls.at(-1);
@@ -6031,7 +6096,8 @@ function getFormattedHeaderDate() {
 function getTodayWorkout() {
   const state = getState();
   if (state.a?.exerciseIds) return [state.a.n || 'Workout', state.a.exerciseIds, state.a.planDay];
-  return getTrainingSchedule(state, new Date(state.a?.start || Date.now()));
+  const scheduled = getTrainingSchedule(state, new Date(state.a?.start || Date.now()));
+  return scheduled || (state.a ? [state.a.n || 'Workout', []] : null);
 }
 
 /**
@@ -6280,7 +6346,7 @@ function renderOnboardingView() {
     ${renderHeader()}
     <div class="c c-highlight">
       <h2>Set up your training profile</h2>
-      <p class="mu">Tell IronLog what you’re training for and when you can train.</p>
+      <p class="mu">Tell IronLog what you’re training for, then choose how to plan your workouts.</p>
       
       <label for="ob_gender">Gender</label>
       <select id="ob_gender">
@@ -6322,29 +6388,39 @@ function renderOnboardingView() {
         <option value="a">Advanced (3+ years lifting)</option>
       </select>
 
-      ${renderPlanPreferences(DEFAULT_PLAN)}
-
-      <button class="w" style="margin-top:16px" onclick="IronLog.saveOnboarding()">
-        Go to Today
-      </button>
+      <div class="plan-paths">
+        <section><h3>Get a plan from IronLog</h3><p class="mu-sm">Preview a weekly plan based on your goal, equipment, and available time.</p>
+          <button class="w" onclick="IronLog.openPlanSettings()">Preview my IronLog plan</button></section>
+        <section><h3>Follow your own plan</h3><p class="mu-sm">Build reusable routines and choose when to train.</p>
+          <button class="g w" onclick="IronLog.useOwnPlan()">Use my own plan</button></section>
+      </div>
     </div>
   `;
 }
 
 const PLAN_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+const PLAN_WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
+
+function readOnboardingProfile() {
+  const a = Number($('ob_age').value);
+  const h = Number($('ob_height').value);
+  const w = Number($('ob_weight').value);
+  if (!validProfileNumbers(a, h, w)) return null;
+  return { g: $('ob_gender').value, a, h, w, o: $('ob_goal').value, l: $('ob_level').value, pri: [] };
+}
 
 function renderPlanPreferences(plan) {
   return `
     <fieldset class="plan-days">
       <legend>Training days</legend>
-      <div class="plan-day-options">${[1, 2, 3, 4, 5, 6, 0].map(day => `
+      <div class="plan-day-options">${PLAN_WEEK_ORDER.map(day => `
         <label><input type="checkbox" name="trainingDay" value="${day}" ${plan.days.includes(day) ? 'checked' : ''}>
           <span aria-hidden="true">${PLAN_WEEKDAYS[day].slice(0, 3)}</span><span class="plan-sr-only">${PLAN_WEEKDAYS[day]}</span>
         </label>`).join('')}</div>
     </fieldset>
     <div class="gr plan-preferences">
       <div><label for="planEquipment">Equipment</label>
-        <select id="planEquipment" onchange="IronLog.showPlanExerciseChoices()">${Object.entries(PLAN_EQUIPMENT).map(([id, name]) =>
+        <select id="planEquipment">${Object.entries(PLAN_EQUIPMENT).map(([id, name]) =>
           `<option value="${id}" ${plan.equipment === id ? 'selected' : ''}>${name}</option>`).join('')}</select></div>
       <div><label for="planMinutes">Time per workout</label>
         <select id="planMinutes">${PLAN_MINUTES.map(minutes =>
@@ -6352,24 +6428,45 @@ function renderPlanPreferences(plan) {
     </div>`;
 }
 
-function readPlanPreferences() {
+function readPlanPreferences(form) {
   return normalizePlan({
-    days: [...document.querySelectorAll('input[name="trainingDay"]:checked')].map(input => Number(input.value)),
+    days: [...form.querySelectorAll('input[name="trainingDay"]:checked')].map(input => Number(input.value)),
     equipment: $('planEquipment').value,
     minutes: Number($('planMinutes').value),
-    avoid: [...document.querySelectorAll('input[name="avoidPlanExercise"]:checked')].map(input => input.value)
+    avoid: [...form.querySelectorAll('input[name="avoidPlanExercise"]:checked')].map(input => input.value)
   });
 }
 
-function renderPersonalizedWeek(state) {
-  if (!state.plan) return '<p class="mu-sm">Set your training days, equipment, and goal for a plan that fits your week.</p>';
-  const week = getPersonalizedWeek(state);
+function renderPlanSessions(week, expandFirst = false) {
+  return week.map((day, index) => `
+    <details class="plan-session" ${expandFirst && index === 0 ? 'open' : ''}>
+      <summary><strong>${PLAN_WEEKDAYS[day.day]}</strong> · ${day.name.split(' · ')[0]}${day.ids.length ? ` · about ${day.minutes} min` : ''}</summary>
+      ${day.ids.length ? `<ul>${day.ids.map(id => {
+        const target = day.targets[id];
+        return `<li><b>${escapeMarkup(DEFAULT_EXERCISES[id].name)}</b><span>${target.sets} × ${formatRepRange(target)} reps · ${target.rest}s rest</span></li>`;
+      }).join('')}</ul>${day.activity ? `<p class="mu-sm">Optional activity · ${day.activity} min</p>` : ''}`
+        : '<p class="mu-sm">No exercises match these preferences.</p>'}
+    </details>`).join('');
+}
+
+function renderTrainingWeek(state) {
+  if (state.plan?.source === 'own') {
+    const scheduledDays = PLAN_WEEK_ORDER.filter(day => Object.hasOwn(state.routines, state.routineSchedule?.[day]));
+    return scheduledDays.length ? `<details class="plan-week">
+      <summary>My weekly schedule</summary>
+      <ul>${scheduledDays.map(day => `<li><strong>${PLAN_WEEKDAYS[day]}</strong><span>${escapeMarkup(state.routines[state.routineSchedule[day]].name)}</span></li>`).join('')}</ul>
+    </details>` : '<p class="mu-sm">Pick a saved routine for today or assign routines to repeat every week.</p>';
+  }
+  if (!state.plan) return '<p class="mu-sm">Preview a personalized IronLog plan or build your own weekly schedule.</p>';
   return `<details class="plan-week">
     <summary>Weekly plan · ${PLAN_GOALS[getPlanGoal(state.p)]}</summary>
-    <ul>${week.map(day => `<li><strong>${PLAN_WEEKDAYS[day.day]}</strong><span>${day.ids.length
-      ? `${day.name.split(' · ')[0]} · about ${day.minutes} min` : 'No exercises match'}</span></li>`).join('')}</ul>
+    ${renderPlanSessions(getPersonalizedWeek(state))}
     <p class="mu-sm">Choose priority muscles in Body to influence your plan.</p>
   </details>`;
+}
+
+function formatRepRange(target) {
+  return target.min === target.max ? String(target.min) : `${target.min}–${target.max}`;
 }
 
 /**
@@ -6381,6 +6478,9 @@ function renderTodayView() {
   const todayWorkout = getTodayWorkout();
   const planned = todayWorkout?.[2];
   const todayStr = getTodayDate();
+  const ownPlan = state.plan?.source === 'own';
+  const chooseWorkout = ownPlan && state.ov?.d !== todayStr && !todayWorkout;
+  const noMatch = !ownPlan && state.plan?.days.includes(new Date().getDay()) && state.ov?.d !== todayStr;
   const mods = getDailyMods();
   const unit = state.wu;
 
@@ -6408,14 +6508,14 @@ function renderTodayView() {
         <div class="r sb">
           <div>
             <div class="workout-kicker">Today’s plan</div>
-            <h2>${todayWorkout ? escapeMarkup(todayWorkout[0]) : (state.plan?.days.includes(new Date().getDay()) && state.ov?.d !== todayStr ? 'No matching workout' : 'Rest Day')}</h2>
-            ${planned ? `<p class="mu-sm plan-session-time">About ${planned.minutes} min${planned.activity ? ' including optional activity' : ''}</p>` : ''}
+            <h2>${todayWorkout ? escapeMarkup(todayWorkout[0]) : chooseWorkout ? 'Choose a workout' : noMatch ? 'No matching workout' : 'Rest Day'}</h2>
+            ${planned?.minutes ? `<p class="mu-sm plan-session-time">About ${planned.minutes} min${planned.activity ? ' including optional activity' : ''}</p>` : ''}
           </div>
           ${todayWorkout ? `
             <div style="text-align:right">
               <button onclick="IronLog.checkinWorkout()">${ICONS.play} Start workout</button>
             </div>
-          ` : ''}
+          ` : chooseWorkout ? '<button class="g" onclick="IronLog.checkinWorkout(true)">Start empty workout</button>' : ''}
         </div>
       </div>
     `;
@@ -6429,7 +6529,7 @@ function renderTodayView() {
       <label for="workoutPlan">Workout plan</label>
       <div class="routine-plan-actions">
         <select id="workoutPlan" onchange="IronLog.setDayOverride(this.value)">
-          <option value="auto" ${currentOverrideVal === 'auto' ? 'selected' : ''}>${state.plan ? 'Personalized schedule' : 'Automatic (by weekday)'}</option>
+          <option value="auto" ${currentOverrideVal === 'auto' ? 'selected' : ''}>${ownPlan ? 'My weekly schedule' : state.plan ? 'IronLog schedule' : 'Automatic (by weekday)'}</option>
           ${savedRoutines.length ? `<optgroup label="My routines">${savedRoutines.map(([id, plan]) => `
             <option value="${id}" ${currentOverrideVal === id ? 'selected' : ''}>${escapeMarkup(plan.name)}</option>
           `).join('')}</optgroup>` : ''}
@@ -6440,8 +6540,8 @@ function renderTodayView() {
         </select>
         <button class="g" onclick="IronLog.openRoutineList()">My routines</button>
       </div>
-      ${renderPersonalizedWeek(state)}
-      <button class="g sm" onclick="IronLog.openPlanSettings()">${state.plan ? 'Edit training plan' : 'Personalize my plan'}</button>
+      ${renderTrainingWeek(state)}
+      <button class="g sm" onclick="IronLog.openPlanChooser()">Browse training plans</button>
     </div>
   `;
 
@@ -6449,7 +6549,7 @@ function renderTodayView() {
     const exerciseIds = getWorkoutExerciseIds(todayWorkout);
     const recentSets = getLatestExerciseSets(exerciseIds, state.s);
     const measurements = getLatestMeasurements(state);
-    const customRoutine = Boolean(state.a?.routineId || (state.ov?.d === todayStr && state.routines[state.ov.r]));
+    const customRoutine = state.a ? Boolean(state.a.routineId) : Boolean(getScheduledRoutineId(state));
     if (state.a) html += `
       <div class="c workout-notes">
         <div class="r sb">
@@ -6496,7 +6596,7 @@ function renderTodayView() {
       const previousSet = previous?.sets[Math.min(workingSets.length, previous.sets.length - 1)];
       const score = getMuscleScore(ex.primary, state, measurements);
       const isPriority = (state.p.pri || []).includes(ex.primary);
-      const repRange = target ? `${target.min}–${target.max}` : (state.p.g === 'f' ? '8–15' : '6–12');
+      const repRange = target ? formatRepRange(target) : (state.p.g === 'f' ? '8–15' : '6–12');
 
       // Suggested weight
       const recentWorkingSet = target && previousSet && (previousSet.r < target.min || (target.bodyweight && previousSet.w > 0)) ? null : previousSet;
@@ -7120,8 +7220,23 @@ function renderExerciseTrend(history, unit) {
   </figure>`;
 }
 
+function makeRoutineDraft(id, name, exerciseIds, targets = {}) {
+  const fields = Object.fromEntries(exerciseIds.filter(ex => targets[ex]).map(ex => [ex, {
+    sets: targets[ex].sets, reps: formatRepRange(targets[ex]), rest: targets[ex].rest
+  }]));
+  return { id, name, exerciseIds, fields };
+}
+
+function readRoutineTargetFields(exerciseIds) {
+  return Object.fromEntries(exerciseIds.map(id => [id, {
+    sets: $(`routineSets_${id}`).value,
+    reps: $(`routineReps_${id}`).value.trim(),
+    rest: $(`routineRest_${id}`).value
+  }]));
+}
+
 function renderRoutineEditor() {
-  const { id, name, exerciseIds } = routineDraft;
+  const { id, name, exerciseIds, fields } = routineDraft;
   const library = getAllExercises();
   const options = Object.entries(library).filter(([exerciseId]) => !exerciseIds.includes(exerciseId))
     .sort(([, a], [, b]) => a.name.localeCompare(b.name));
@@ -7135,14 +7250,27 @@ function renderRoutineEditor() {
         <option value="">Choose an exercise</option>
         ${options.map(([exerciseId, ex]) => `<option value="${exerciseId}">${escapeMarkup(ex.name)}</option>`).join('')}
       </select>
-      ${exerciseIds.length ? `<ol class="routine-exercises">${exerciseIds.map((exerciseId, i) => `
-        <li><span>${escapeMarkup(library[exerciseId]?.name || exerciseId)}</span>
-          <div class="r"><button type="button" class="g sm" aria-label="Move exercise ${i + 1} up" ${i === 0 ? 'disabled' : ''}
-                onclick="IronLog.changeRoutineExercise(${i}, -1)">↑</button>
-            <button type="button" class="g sm" aria-label="Move exercise ${i + 1} down" ${i === exerciseIds.length - 1 ? 'disabled' : ''}
-                onclick="IronLog.changeRoutineExercise(${i}, 1)">↓</button>
-            <button type="button" class="g sm" aria-label="Remove exercise ${i + 1}" onclick="IronLog.changeRoutineExercise(${i}, 0)">×</button></div>
-        </li>`).join('')}</ol>` : '<p class="mu-sm">Add at least one exercise to save a routine.</p>'}
+      ${exerciseIds.length ? `<p class="mu-sm">Working sets and reps are optional. Reps can be a number or a range.</p>
+        <ol class="routine-exercises">${exerciseIds.map((exerciseId, i) => {
+          const target = fields[exerciseId];
+          return `<li>
+            <div class="r sb routine-exercise-heading"><b id="routineExerciseName_${exerciseId}">${escapeMarkup(library[exerciseId]?.name || exerciseId)}</b>
+              <div class="r"><button type="button" class="g sm" aria-label="Move exercise ${i + 1} up" ${i === 0 ? 'disabled' : ''}
+                    onclick="IronLog.changeRoutineExercise(${i}, -1)">↑</button>
+                <button type="button" class="g sm" aria-label="Move exercise ${i + 1} down" ${i === exerciseIds.length - 1 ? 'disabled' : ''}
+                    onclick="IronLog.changeRoutineExercise(${i}, 1)">↓</button>
+                <button type="button" class="g sm" aria-label="Remove exercise ${i + 1}" onclick="IronLog.changeRoutineExercise(${i}, 0)">×</button></div>
+            </div>
+            <div class="routine-targets" role="group" aria-labelledby="routineExerciseName_${exerciseId}">
+              <div><label for="routineSets_${exerciseId}">Sets</label>
+                <input id="routineSets_${exerciseId}" type="number" min="1" max="30" value="${escapeMarkup(target?.sets)}"></div>
+              <div><label for="routineReps_${exerciseId}">Reps</label>
+                <input id="routineReps_${exerciseId}" placeholder="6–8" maxlength="9" value="${escapeMarkup(target?.reps)}"></div>
+              <div><label for="routineRest_${exerciseId}">Rest (sec)</label>
+                <input id="routineRest_${exerciseId}" type="number" min="5" max="900" placeholder="${getState().restTimerDuration}" value="${escapeMarkup(target?.rest)}"></div>
+            </div>
+          </li>`;
+        }).join('')}</ol>` : '<p class="mu-sm">Add at least one exercise to save a routine.</p>'}
       <div class="data-actions dialog-actions">
         <button type="submit">Save routine</button>
         <button type="button" class="g" onclick="IronLog.openRoutineList()">Back</button>
@@ -7204,8 +7332,8 @@ function renderSettingsView() {
 
   html += `
     <div class="c">
-      <div class="r sb"><h2>Training plan</h2><button class="g sm" onclick="IronLog.openPlanSettings()">${state.plan ? 'Edit plan' : 'Personalize my plan'}</button></div>
-      ${renderPersonalizedWeek(state)}
+      <div class="r sb"><h2>Training plan</h2><button class="g sm" onclick="IronLog.openPlanChooser()">Browse training plans</button></div>
+      ${renderTrainingWeek(state)}
     </div>
     <div class="c">
       <h2>Preferences</h2>
@@ -7517,6 +7645,26 @@ function validProfileNumbers(age, height, weight) {
   return false;
 }
 
+function saveTrainingPlan(plan, profile, routineSchedule = getState().routineSchedule) {
+  const state = getState();
+  const settingUp = !state.p;
+  const previous = { p: state.p, plan: state.plan, routineSchedule: state.routineSchedule,
+    w: state.w, ov: state.ov, x: state.x, pr: state.pr };
+  if (!state.a && (!state.plan || state.plan.source !== plan.source || plan.source !== 'own')) {
+    Object.assign(state, { ov: null, x: null });
+  }
+  Object.assign(state, { plan, p: profile, routineSchedule });
+  if (settingUp && !state.w.length) state.w = [{ d: getTodayDate(), w: profile.w }];
+  if (!settingUp && previous.p !== profile) updateProjection();
+  if (!saveLocalChanges()) {
+    Object.assign(state, previous);
+    return false;
+  }
+  closeModal();
+  renderApp();
+  return true;
+}
+
 // Global actions namespace
 window.IronLog = {
   toggleChat() {
@@ -7591,44 +7739,47 @@ window.IronLog = {
     el.value = updated % 1 === 0 ? updated : updated.toFixed(2).replace(/\.00$/, '');
   },
 
-  saveOnboarding() {
-    const g = $('ob_gender').value;
-    const a = +$('ob_age').value;
-    const h = +$('ob_height').value;
-    const w = +$('ob_weight').value;
-    const o = $('ob_goal').value;
-    const l = $('ob_level').value;
-
-    if (!validProfileNumbers(a, h, w)) return;
-    const plan = readPlanPreferences();
-    if (!plan) return showToast('Choose one to six training days.');
-
+  openPlanChooser() {
     const state = getState();
-    const previous = { p: state.p, w: state.w, plan: state.plan };
-    state.p = { g, a, h, w, o, l, pri: [] };
-    state.plan = plan;
-    if (!state.w.length) state.w = [{ d: getTodayDate(), w }];
-    if (!saveLocalChanges()) { Object.assign(state, previous); return; }
-    renderApp();
-    showToast('Your profile is ready.');
+    openModal(`
+      <h2>Choose a training plan</h2>
+      <div class="plan-paths">
+        <section><h3>IronLog plan</h3><p class="mu-sm">Get a weekly plan with exercises, sets, and reps matched to your goal, equipment, and schedule.</p>
+          <button onclick="IronLog.openPlanSettings()">Preview IronLog plan</button></section>
+        <section><h3>My own plan</h3><p class="mu-sm">Build routines, assign them to weekdays, or choose what to train each day.</p>
+          ${state.plan?.source === 'own'
+            ? '<button class="g" onclick="IronLog.openRoutineList()">Open my routines</button>'
+            : '<button class="g" onclick="IronLog.useOwnPlan()">Use my own plan</button>'}</section>
+      </div>
+      <div class="dialog-actions"><button class="g" onclick="IronLog.closeModal()">Close</button></div>`);
+  },
+
+  useOwnPlan() {
+    const state = getState();
+    const profile = state.p || readOnboardingProfile();
+    if (!profile || !saveTrainingPlan({ ...(state.plan || DEFAULT_PLAN), source: 'own' }, profile)) return;
+    showToast('Your own plan is active.');
   },
 
   openPlanSettings() {
     const state = getState();
+    const settingUp = !state.p;
+    const profile = state.p || readOnboardingProfile();
+    if (!profile) return;
     const plan = state.plan || DEFAULT_PLAN;
-    const goal = getPlanGoal(state.p);
+    const goal = getPlanGoal(profile);
     const choices = [...new Set(Object.keys(PLAN_EQUIPMENT).flatMap(getPlanExerciseOptions))]
       .sort((a, b) => DEFAULT_EXERCISES[a].name.localeCompare(DEFAULT_EXERCISES[b].name));
     openModal(`
-      <h2>Personalize your workouts</h2>
-      <form id="personalPlanForm" onsubmit="event.preventDefault(); IronLog.savePersonalPlan()">
+      <h2>Your IronLog plan</h2>
+      <form id="personalPlanForm">
         <div class="gr">
           <div><label for="planGoal">Training goal</label>
             <select id="planGoal">${Object.entries(PLAN_GOALS).map(([id, name]) =>
               `<option value="${id}" ${id === goal ? 'selected' : ''}>${name}</option>`).join('')}</select></div>
           <div><label for="planExperience">Experience</label>
             <select id="planExperience">${[['b', 'Beginner'], ['i', 'Intermediate'], ['a', 'Advanced']].map(([id, name]) =>
-              `<option value="${id}" ${id === state.p.l ? 'selected' : ''}>${name}</option>`).join('')}</select></div>
+              `<option value="${id}" ${id === profile.l ? 'selected' : ''}>${name}</option>`).join('')}</select></div>
         </div>
         ${renderPlanPreferences(plan)}
         <p id="planBodyweightNote" class="mu-sm" hidden>At home without equipment, upper-back work uses floor exercises.</p>
@@ -7638,40 +7789,39 @@ window.IronLog = {
             <input type="checkbox" name="avoidPlanExercise" value="${id}" ${plan.avoid.includes(id) ? 'checked' : ''}>
             ${escapeMarkup(DEFAULT_EXERCISES[id].name)}</label>`).join('')}</div>
         </details>
-        <p id="planError" class="form-error" role="alert" hidden></p>
+        <section class="plan-week plan-preview" aria-labelledby="planPreviewHeading">
+          <h3 id="planPreviewHeading">Your week at a glance</h3>
+          <p id="planPreviewStatus" class="mu-sm" aria-live="polite"></p>
+          <div id="planPreviewDays"></div>
+        </section>
         ${state.a ? '<p class="mu-sm">Your active workout keeps its current exercises and targets.</p>' : ''}
-        <div class="data-actions dialog-actions"><button type="submit">Save training plan</button>
+        <div class="data-actions dialog-actions"><button type="submit">Use this plan</button>
           <button class="g" type="button" onclick="IronLog.closeModal()">Cancel</button></div>
       </form>`);
-    IronLog.showPlanExerciseChoices();
-  },
-
-  showPlanExerciseChoices() {
-    const note = $('planBodyweightNote');
-    if (!note) return;
-    const equipment = $('planEquipment').value;
-    const available = new Set(getPlanExerciseOptions(equipment));
-    note.hidden = equipment !== 'bodyweight';
-    for (const label of document.querySelectorAll('[data-plan-exercise]')) label.hidden = !available.has(label.dataset.planExercise);
-  },
-
-  savePersonalPlan() {
-    const error = $('planError');
-    const plan = readPlanPreferences();
-    if (!plan) return showFormError(error, 'Choose one to six training days.');
-    const state = getState();
-    const profile = { ...state.p, o: $('planGoal').value, l: $('planExperience').value };
-    if (getPersonalizedWeek({ ...state, p: profile, plan }).some(day => !day.ids.length)) {
-      return showFormError(error, 'Allow more exercises so every training day has a workout.');
-    }
-    const previous = { plan: state.plan, p: state.p, ov: state.ov, x: state.x, pr: state.pr };
-    Object.assign(state, { plan, p: profile });
-    if (!state.a) Object.assign(state, { ov: null, x: null });
-    updateProjection();
-    if (!saveLocalChanges()) { Object.assign(state, previous); return; }
-    closeModal();
-    renderApp();
-    showToast('Training plan saved.');
+    const form = $('personalPlanForm');
+    const updatePreview = () => {
+      const equipment = $('planEquipment').value;
+      const available = new Set(getPlanExerciseOptions(equipment));
+      $('planBodyweightNote').hidden = equipment !== 'bodyweight';
+      for (const label of form.querySelectorAll('[data-plan-exercise]')) label.hidden = !available.has(label.dataset.planExercise);
+      const nextPlan = readPlanPreferences(form);
+      const p = { ...(getState().p || profile), o: $('planGoal').value, l: $('planExperience').value };
+      const week = getPersonalizedWeek({ p, plan: nextPlan });
+      const problem = !nextPlan ? 'Choose one to six training days.'
+        : week.some(day => !day.ids.length) ? 'Allow more exercises so every training day has a workout.' : '';
+      $('planPreviewStatus').textContent = problem || `${PLAN_GOALS[p.o]} · ${week.length} ${week.length === 1 ? 'workout' : 'workouts'} per week`;
+      $('planPreviewDays').innerHTML = renderPlanSessions(week, true);
+      form.querySelector('[type="submit"]').disabled = Boolean(problem);
+      return problem ? null : { plan: nextPlan, profile: p };
+    };
+    form.addEventListener('change', updatePreview);
+    form.addEventListener('submit', event => {
+      event.preventDefault();
+      if ((!getState().p) !== settingUp) return closeModal();
+      const recommendation = updatePreview();
+      if (recommendation && saveTrainingPlan(recommendation.plan, recommendation.profile)) showToast('Your IronLog plan is active.');
+    });
+    updatePreview();
   },
 
   saveProfileEdit() {
@@ -7740,20 +7890,26 @@ window.IronLog = {
     renderApp();
   },
 
-  checkinWorkout() {
+  checkinWorkout(empty = false) {
     const state = getState();
-    const workout = getTodayWorkout();
+    const workout = empty ? ['Workout', []] : getTodayWorkout();
     if (state.a || !workout) return;
     const today = getTodayDate();
     const start = Math.max(Date.now(), (state.s.at(-1)?.start || 0) + 1);
+    const previousMods = state.x;
+    if (empty) state.x = null;
     const ids = getWorkoutExerciseIds(workout);
     state.a = { key: createLocalId('workout'), d: today, n: workout[0], start, exerciseIds: ids, sets: [] };
     if (workout[2]) {
       const { targets, minutes, activity } = workout[2];
       state.a.planDay = { targets, minutes, activity };
     }
-    if (state.ov?.d === today && state.ov.r) state.a.routineId = state.ov.r;
-    if (!saveLocalChanges({ deviceOnly: true })) { state.a = null; return; }
+    const routineId = !empty && getScheduledRoutineId(state);
+    if (routineId) state.a.routineId = routineId;
+    if (!saveLocalChanges({ deviceOnly: true })) {
+      Object.assign(state, { a: null, x: previousMods });
+      return;
+    }
     triggerHaptic([100]);
     renderApp();
   },
@@ -7769,16 +7925,19 @@ window.IronLog = {
     if (!hasSets && !confirm('End this workout without logging any sets?')) return;
     if (hasSets) {
       const performed = new Set(active.sets.map(set => set.ex));
+      const exerciseIds = getWorkoutExerciseIds(getTodayWorkout()).filter(id => performed.has(id));
       const completed = {
         key: active.key || workoutKey({ d: active.d || getTodayDate(new Date(active.start)), start: active.start }),
         d: active.d || getTodayDate(new Date(active.start)),
         n: active.n || getTodayWorkout()?.[0] || 'Workout',
         start: active.start,
         end: Math.max(Date.now(), active.start),
-        exerciseIds: getWorkoutExerciseIds(getTodayWorkout()).filter(id => performed.has(id)),
+        exerciseIds,
         notes: notes || undefined,
         sets: active.sets
       };
+      const targets = cleanPlanTargets(active.planDay?.targets, exerciseIds);
+      if (Object.keys(targets).length) completed.planDay = { ...active.planDay, targets };
       state.s = [...previous, completed].sort(compareWorkouts);
     }
 
@@ -7823,14 +7982,45 @@ window.IronLog = {
         </li>`).join('')}</ul>` : '<p class="mu">Create a routine to reuse your exercise list.</p>'}
       <div class="data-actions dialog-actions">
         <button onclick="IronLog.openRoutineEditor()">New routine</button>
+        ${routines.length ? '<button class="g" onclick="IronLog.openRoutineSchedule()">Set weekly schedule</button>' : ''}
         ${getTodayWorkout() ? '<button class="g" onclick="IronLog.copyPlanToRoutine()">Save today’s plan</button>' : ''}
         <button class="g" onclick="IronLog.closeModal()">Close</button>
       </div>`);
   },
 
+  openRoutineSchedule() {
+    const state = getState();
+    const routines = Object.entries(state.routines).sort(([, a], [, b]) => a.name.localeCompare(b.name));
+    openModal(`
+      <h2>My weekly schedule</h2>
+      <p class="mu-sm">Choose the routines you want to repeat each week. You can still pick a different workout on Today.</p>
+      <form id="routineScheduleForm">
+        <div class="routine-schedule">${PLAN_WEEK_ORDER.map(day => `
+          <label for="scheduleDay${day}">${PLAN_WEEKDAYS[day]}</label>
+          <select id="scheduleDay${day}" name="${day}">
+            <option value="">No routine scheduled</option>
+            ${routines.map(([id, routine]) => `<option value="${id}" ${state.routineSchedule?.[day] === id ? 'selected' : ''}>${escapeMarkup(routine.name)}</option>`).join('')}
+          </select>`).join('')}</div>
+        ${state.plan?.source !== 'own' ? '<p class="mu-sm">Saving makes this your active training plan.</p>' : ''}
+        <div class="data-actions dialog-actions">
+          <button type="submit">Save weekly schedule</button>
+          <button class="g" type="button" onclick="IronLog.openRoutineList()">Back</button>
+        </div>
+      </form>`);
+    $('routineScheduleForm').addEventListener('submit', event => {
+      event.preventDefault();
+      const current = getState();
+      const entries = [...new FormData(event.currentTarget)].filter(([, id]) => Object.hasOwn(current.routines, id));
+      const schedule = entries.length ? Object.fromEntries(entries) : null;
+      if (saveTrainingPlan({ ...(current.plan || DEFAULT_PLAN), source: 'own' }, current.p, schedule)) {
+        showToast('Weekly schedule saved.');
+      }
+    });
+  },
+
   openRoutineEditor(id) {
     const routine = getState().routines[id];
-    routineDraft = { id: routine ? id : null, name: routine?.name || '', exerciseIds: [...(routine?.exerciseIds || [])] };
+    routineDraft = makeRoutineDraft(routine ? id : null, routine?.name || '', [...(routine?.exerciseIds || [])], routine?.targets);
     openModal(renderRoutineEditor());
   },
 
@@ -7841,13 +8031,14 @@ window.IronLog = {
     if (!session && !planned) return;
     const name = session?.n || planned[0];
     const exerciseIds = session ? (session.exerciseIds || [...new Set(session.sets.map(set => set.ex))]) : getWorkoutExerciseIds(planned);
-    routineDraft = { id: null, name, exerciseIds };
+    routineDraft = makeRoutineDraft(null, name, exerciseIds, (session ? session.planDay : planned[2])?.targets);
     openModal(renderRoutineEditor());
   },
 
   changeRoutineExercise(value, direction) {
     routineDraft.name = $('routineName').value;
     const ids = routineDraft.exerciseIds;
+    routineDraft.fields = readRoutineTargetFields(ids);
     if (typeof value === 'string') {
       if (!Object.hasOwn(getAllExercises(), value) || ids.includes(value)) return;
       ids.push(value);
@@ -7867,9 +8058,21 @@ window.IronLog = {
     const name = $('routineName').value.trim();
     const ids = routineDraft.exerciseIds;
     if (!name || !ids.length) return showToast('Enter a name and add an exercise.');
+    const library = getAllExercises();
+    const fields = readRoutineTargetFields(ids);
+    const entered = Object.fromEntries(Object.entries(fields).flatMap(([id, { sets, reps, rest }]) => {
+      if (!sets && !reps && !rest) return [];
+      const match = reps.match(/^(\d+)(?:\s*[-–]\s*(\d+))?$/);
+      return [[id, { sets: Number(sets), min: Number(match?.[1]), max: Number(match?.[2] || match?.[1]),
+        rest: Number(rest || state.restTimerDuration), bodyweight: DEFAULT_EXERCISES[id]?.weightFactor === 0 }]];
+    }));
+    const targets = cleanPlanTargets(entered, ids);
+    const invalidId = Object.keys(entered).find(id => !Object.hasOwn(targets, id));
+    if (invalidId) return showToast(`Enter sets and valid reps from 1 to 100 for ${library[invalidId]?.name || invalidId}.`);
     const id = routineDraft.id || createLocalId('routine');
     const previous = state.routines[id];
     state.routines[id] = { name, exerciseIds: [...ids] };
+    if (Object.keys(targets).length) state.routines[id].targets = targets;
     if (!saveLocalChanges()) {
       if (previous) state.routines[id] = previous;
       else delete state.routines[id];
@@ -7892,11 +8095,17 @@ window.IronLog = {
     const routine = state.routines[id];
     if (!routine || !confirm(`Delete the “${routine.name}” routine? Completed workouts will stay in your history.`)) return;
     const override = state.ov;
+    const schedule = state.routineSchedule;
     if (state.ov?.r === id) state.ov = null;
+    if (schedule && Object.values(schedule).includes(id)) {
+      const remaining = Object.entries(schedule).filter(([, routineId]) => routineId !== id);
+      state.routineSchedule = remaining.length ? Object.fromEntries(remaining) : null;
+    }
     delete state.routines[id];
     if (!saveLocalChanges()) {
       state.routines[id] = routine;
       state.ov = override;
+      state.routineSchedule = schedule;
       return;
     }
     renderApp();
@@ -8325,7 +8534,7 @@ window.IronLog = {
     if (!ex) return;
     const state = getState();
     const target = currentTab === 'today' ? getTodayWorkout()?.[2]?.targets[exId] : null;
-    const repRange = target ? `${target.min}–${target.max}` : (state.p?.g === 'f' ? '8–15' : '6–12');
+    const repRange = target ? formatRepRange(target) : (state.p?.g === 'f' ? '8–15' : '6–12');
 
     const content = `
       <h2>${escapeMarkup(ex.name)}</h2>

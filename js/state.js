@@ -25,6 +25,7 @@ export const DEFAULT_STATE = {
   hapticsEnabled: true,
   customExercises: {},
   routines: {},
+  routineSchedule: null, // Weekday to routine ID
   _sync: {}
 };
 
@@ -35,7 +36,7 @@ let onSaveListener = null;
 let lastStoredJson = null;
 let storageError = null;
 
-export const SYNC_FIELDS = ['p', 'plan', 'u', 'wu', 'theme', 'restTimerDuration', 'soundEnabled', 'hapticsEnabled', 'pr', 'c'];
+export const SYNC_FIELDS = ['p', 'plan', 'u', 'wu', 'theme', 'restTimerDuration', 'soundEnabled', 'hapticsEnabled', 'pr', 'c', 'routineSchedule'];
 const DEVICE_FIELDS = ['a', 'ov', 'x'];
 
 export function getTodayDate(date = new Date()) {
@@ -72,7 +73,7 @@ function cleanWorkout(workout) {
   if (Array.isArray(workout.exerciseIds)) clean.exerciseIds = cleanExerciseIds(workout.exerciseIds);
   else delete clean.exerciseIds;
   if (workout.planDay && clean.exerciseIds) {
-    const targets = cleanPlanTargets(workout.planDay.targets);
+    const targets = cleanPlanTargets(workout.planDay.targets, clean.exerciseIds);
     const minutes = workout.planDay.minutes;
     if (Object.keys(targets).length && Number.isInteger(minutes) && minutes >= 0 && minutes <= 75) {
       clean.planDay = { targets, minutes, activity: workout.planDay.activity === 10 ? 10 : 0 };
@@ -158,8 +159,16 @@ export function normalizeState(raw) {
       if (!isRoutineId(id) || !isRecord(routine) || typeof routine.name !== 'string') continue;
       const name = routine.name.trim().slice(0, 60);
       const ids = cleanExerciseIds(routine.exerciseIds);
-      if (name && ids.length) state.routines[id] = { name, exerciseIds: ids };
+      if (!name || !ids.length) continue;
+      const targets = cleanPlanTargets(routine.targets, ids);
+      state.routines[id] = { name, exerciseIds: ids };
+      if (Object.keys(targets).length) state.routines[id].targets = targets;
     }
+  }
+  if (isRecord(raw.routineSchedule)) {
+    const schedule = Object.fromEntries(Object.entries(raw.routineSchedule)
+      .filter(([day, id]) => /^[0-6]$/.test(day) && isRoutineId(id)));
+    if (Object.keys(schedule).length) state.routineSchedule = schedule;
   }
   if (isRecord(raw._sync)) {
     state._sync = Object.fromEntries(Object.entries(raw._sync).filter(([key, time]) =>

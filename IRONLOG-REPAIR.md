@@ -6,9 +6,10 @@ The production site is [IronLog on GitHub Pages](https://salmandev2607.github.io
 
 ## Personalized workouts
 
-- Onboarding and Today give lifters a weekly plan based on goal, experience, chosen days, equipment, session length, priority muscles, and exercise exclusions. Existing profiles can opt in from Today. Built-in plans and saved routines stay available.
+- Onboarding offers a preview of an IronLog plan and a separate option to use your own plan. **Today → Browse training plans** opens both choices for existing profiles. The preview updates as you change your goal, experience, days, equipment, time, or excluded exercises. It shows each day’s exercises, working sets, reps, rest, and estimated time before you select **Use this plan**.
+- **My routines** supports reusable exercise lists with your own sets, reps, and rest times. Assign routines to weekdays, pick a routine or a preset for today, or start an empty workout on a day without a scheduled routine. Switching plans preserves saved routines and their weekday assignments. Both choices work offline, and signed-in accounts can sync their plans and schedules using the existing backup table.
 - The generator fits working sets, rest, warm-up time, and any optional activity into the estimated session. Muscle gain can add lifting volume. Fat loss keeps strength work and offers optional activity where time allows. New loaded exercises start with an empty weight field. Active sessions keep their original workout targets. [ACSM resistance-training guidance](https://acsm.org/resistance-training-guidelines-update-2026/) · [CDC physical activity and weight](https://www.cdc.gov/healthy-weight-growth/physical-activity/)
-- Verified 51 automated tests, the browser suite in Chrome, Firefox, and WebKit, and the plan editor at 320 px with an automated accessibility scan. Tests covered equipment and exclusions, rest days, time estimates, goal-specific sets, backups and sync, and reloading an active workout after changing its plan.
+- Verified 52 automated tests, the browser suite in Chrome, Firefox, and WebKit, and six screens at 320 px with automated accessibility scans. Checks covered previewing and canceling before adoption, changing plans during a workout, equipment and exclusions, custom exercise targets, repeating routines after reload, and starting a workout in the offline standalone build.
 
 ## Training and storage upgrade
 

@@ -71,7 +71,7 @@ async function linkFor(email, subject) {
       await page.goto(link);
       await page.getByRole('heading', { name: 'Set up your training profile' }).waitFor();
       assert.equal(new URL(page.url()).hash, '');
-      await page.getByRole('button', { name: 'Go to Today' }).click();
+      await page.getByRole('button', { name: 'Use my own plan' }).click();
     }
 
     async function logWorkout(page, plan, exercise, weight) {
@@ -86,6 +86,16 @@ async function linkFor(email, subject) {
 
     const first = await createPage();
     await register(first, email);
+    await first.getByRole('button', { name: 'My routines' }).click();
+    const routines = first.getByRole('dialog');
+    await routines.getByRole('button', { name: 'New routine' }).click();
+    await routines.getByLabel('Routine name').fill('My lifting day');
+    await routines.getByLabel('Add an exercise').selectOption('bp');
+    await routines.getByRole('button', { name: 'Save routine' }).click();
+    await routines.getByRole('button', { name: 'Set weekly schedule' }).click();
+    const today = await first.evaluate(() => new Date().getDay());
+    await routines.locator(`#scheduleDay${today}`).selectOption({ label: 'My lifting day' });
+    await routines.getByRole('button', { name: 'Save weekly schedule' }).click();
     await logWorkout(first, '0', 'bp', 60);
     await first.getByRole('button', { name: 'Settings', exact: true }).click();
     await first.getByRole('button', { name: 'Sync now' }).click();
@@ -93,6 +103,7 @@ async function linkFor(email, subject) {
 
     const second = await createPage();
     await credentials(second, email, initial);
+    await second.getByRole('heading', { name: 'My lifting day' }).waitFor();
     await second.getByRole('button', { name: 'Progress', exact: true }).click();
     await second.locator('.history-item').filter({ hasText: 'Push A' }).waitFor();
     assert.equal(await second.locator('.history-item').count(), 1);

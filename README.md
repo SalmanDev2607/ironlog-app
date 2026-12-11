@@ -21,13 +21,13 @@ Log workouts offline and optionally sign in to sync across devices. The app can 
 
 ### 📚 Comprehensive Exercise Library & Routine Splits
 - **93 categorized exercises:** Gym, dumbbell, and bodyweight movements across 11 muscle groups.
-- **Personalized workout plans:** Choose your goal, experience, training days, equipment, session length, and exercises to leave out. Set priority muscles in the Body tab or pick a built-in or saved routine from Today.
+- **IronLog plans** — Choose your goal, experience, training days, equipment, session length, and exercises to leave out. Preview a full week, including exercise names, sets, reps, and rest, then select **Use this plan**. Open **Browse training plans** on Today to revisit your choice.
 - **15 Pre-Built Training Splits**:
   - Push / Pull / Legs (PPL A & B variations)
   - Upper / Lower (Upper A/B, Lower A/B)
   - Full Body Hypertrophy
   - Body-part templates include Chest & Triceps, Back & Biceps, Shoulders & Arms, and Legs & Abs.
-- **My routines**: Save a custom exercise order, copy a completed workout, or reuse today’s plan.
+- **My routines** — Follow your own plan by saving exercises with optional sets, reps, and rest. Set a repeating weekly schedule, choose a routine for today, copy a completed workout, or start an empty workout.
 - **Workout logging**: See previous working sets, log warm-ups, correct sets, add workout notes, and calculate plates for a target load.
 
 ### 🧬 Muscle Recovery Engine & Interactive Body Map

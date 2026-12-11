@@ -66,11 +66,11 @@ Open the Progress tab to see the front and back recovery map.`
   },
   {
     id: 'workout_splits',
-    title: '15 Workout Splits & Custom Daily Routines',
+    title: 'IronLog Plans & Custom Routines',
     category: 'splits',
     keywords: ['workout', 'routine', 'split', 'splits', 'ppl', 'push', 'pull', 'legs', 'upper', 'lower', 'arnold', 'full', 'body', 'schedule'],
     content: `IronLog can plan workouts around your goal, experience, training days, equipment, available time, and exercises you want to leave out.
-Use Edit training plan on the Today tab to adjust those preferences. The fat-loss goal keeps resistance work and may set aside time for optional activity. Workout plan also offers built-in templates, saved routines, and a rest day.`
+Open Browse training plans on Today to preview the recommended week and choose Use this plan when you are ready. The fat-loss goal keeps resistance work and may set aside time for optional activity. To follow your own plan, choose Use my own plan and open My routines to build routines or set a repeatable weekly schedule. You can also pick a built-in template for today.`
   },
   {
     id: 'exercise_library',
@@ -581,7 +581,9 @@ export function buildLiveUserContext() {
   const dayAfterTomorrowDate = dateWithOffset(now, 2);
   const getPlan = date => {
     const plan = getTrainingSchedule(state, date);
-    return [plan?.[0] || 'Rest Day', (plan?.[1] || []).map(id => DEFAULT_EXERCISES[id]?.name || id)];
+    const unassigned = state.plan?.source === 'own' && !(state.ov?.d === getTodayDate(date) && state.ov?.i === -1);
+    return [plan?.[0] || (unassigned ? 'No workout scheduled' : 'Rest Day'),
+      (plan?.[1] || []).map(id => state.customExercises[id]?.name || DEFAULT_EXERCISES[id]?.name || id)];
   };
   const [todaySplitName, todayExercises] = getPlan(now);
   const [tomorrowSplitName, tomorrowExercises] = getPlan(dateWithOffset(now, 1));
@@ -600,10 +602,10 @@ export function buildLiveUserContext() {
 [LIVE USER APPLICATION STATE]
 - Today's Date: ${todayStr}
 - Today's Scheduled Split: ${todaySplitName}
-- Today's Movements: ${todayExercises.join(', ') || 'None (Rest Day)'}
+- Today's Movements: ${todayExercises.join(', ') || 'None scheduled'}
 - Tomorrow's Scheduled Split: ${tomorrowSplitName}
-- Tomorrow's Movements: ${tomorrowExercises.join(', ') || 'None (Rest Day)'}
-- Day After Tomorrow (${dayAfterTomorrowDate.toLocaleDateString(undefined, { weekday: 'long' })}): ${dayAfterTomorrowSplitName} (${dayAfterTomorrowExercises.join(', ') || 'Rest Day'})
+- Tomorrow's Movements: ${tomorrowExercises.join(', ') || 'None scheduled'}
+- Day After Tomorrow (${dayAfterTomorrowDate.toLocaleDateString(undefined, { weekday: 'long' })}): ${dayAfterTomorrowSplitName} (${dayAfterTomorrowExercises.join(', ') || 'None scheduled'})
 - Active Session: ${activeStatus}
 - Latest Logged Body Weight: ${formatWeight(latestWeight, unit)} ${unit}
 - Length Unit: ${lenUnit}
@@ -804,15 +806,22 @@ export function resolveWorkoutScheduleQuery(query, date = new Date()) {
   const isToday = getTodayDate(target) === getTodayDate(date);
   const active = isToday ? state.a : null;
   const workout = active?.exerciseIds ? [active.n || 'Workout', active.exerciseIds, active.planDay] : getTrainingSchedule(state, target);
-  if (!workout) return `**${label} is scheduled as a Rest Day.** You can choose a different workout on the Today tab.`;
+  if (!workout) {
+    if (state.plan?.source === 'own' && !(state.ov?.d === getTodayDate(target) && state.ov?.i === -1)) {
+      return `**No workout is scheduled for ${label.toLowerCase()}.** Choose a routine on Today or set your weekly schedule in My routines.`;
+    }
+    return `**${label} is scheduled as a Rest Day.** You can choose a different workout on the Today tab.`;
+  }
   const [name, planned, session] = workout;
   const mods = state.x?.d === (active?.d || getTodayDate(target)) ? state.x : null;
   const logged = new Set(active?.sets?.map(set => set.ex));
   const exercises = [...new Set([...planned, ...(mods?.add || []), ...logged])].filter(id => !mods?.rm.includes(id) || logged.has(id));
   const details = exercises.map(id => {
+    const name = state.customExercises[id]?.name || DEFAULT_EXERCISES[id]?.name || id;
     const prescription = session?.targets[id];
-    return `• **${state.customExercises[id]?.name || DEFAULT_EXERCISES[id]?.name || id}**${prescription
-      ? ` · ${prescription.sets} sets of ${prescription.min}–${prescription.max}` : ''}`;
+    if (!prescription) return `• **${name}**`;
+    const range = prescription.min === prescription.max ? prescription.min : `${prescription.min}–${prescription.max}`;
+    return `• **${name}** · ${prescription.sets} sets of ${range} · ${prescription.rest}s rest`;
   });
   if (session?.activity) details.push(`Optional activity · ${session.activity} minutes`);
   return `**${label}'s Scheduled Routine: ${name}**\n\n${details.join('\n')}`;
