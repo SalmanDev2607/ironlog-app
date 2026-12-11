@@ -1108,6 +1108,137 @@ export const DEFAULT_EXERCISES = {
       'Once weight reaches top, slowly roll it back down under control.'
     ],
     mistakes: 'Dropping arms; letting roller unwind fast.'
+  },
+  air_squat: {
+    name: "Bodyweight Squat",
+    primary: "quads",
+    secondary: ["glutes"],
+    weightFactor: 0,
+    steps: [
+      "Stand with feet about shoulder-width apart.",
+      "Bend your hips and knees together. Keep your feet planted as you sit down.",
+      "Press through both feet to stand."
+    ],
+    mistakes: "Letting the heels lift or rushing the descent."
+  },
+  reverse_lunge: {
+    name: "Bodyweight Reverse Lunge",
+    primary: "quads",
+    secondary: ["glutes"],
+    weightFactor: 0,
+    steps: [
+      "Step one foot back and lower both knees through a comfortable range.",
+      "Push through the front foot to return to standing.",
+      "Repeat on the other side."
+    ],
+    mistakes: "Pushing off hard with the back foot."
+  },
+  heel_walkout: {
+    name: "Heel Walkout",
+    primary: "hamstrings",
+    secondary: ["glutes"],
+    weightFactor: 0,
+    steps: [
+      "Lie on your back, bend your knees, and lift your hips into a bridge.",
+      "Take small alternating steps away on your heels.",
+      "Walk your feet back beneath your knees."
+    ],
+    mistakes: "Letting the hips drop or taking steps too far to control."
+  },
+  knee_pushup: {
+    name: "Knee Push-Up",
+    primary: "chest",
+    secondary: ["triceps", "shoulders"],
+    weightFactor: 0,
+    steps: [
+      "Place your hands and knees on the floor.",
+      "Keep a straight line from knees to shoulders as you lower.",
+      "Press away from the floor."
+    ],
+    mistakes: "Bending at the hips or flaring the elbows wide."
+  },
+  prone_w: {
+    name: "Prone W Raise",
+    primary: "back",
+    secondary: ["shoulders"],
+    weightFactor: 0,
+    steps: [
+      "Lie face down and bend your arms into a W.",
+      "Gently draw your shoulder blades inward and lift your hands and elbows.",
+      "Lower with control."
+    ],
+    mistakes: "Jerking your neck or arching your lower back."
+  },
+  reverse_snow_angel: {
+    name: "Prone Arm Sweep",
+    primary: "back",
+    secondary: ["shoulders"],
+    weightFactor: 0,
+    steps: [
+      "Lie face down with arms beside your hips.",
+      "Hover your hands just above the floor and sweep them outward as far as comfortable.",
+      "Return slowly."
+    ],
+    mistakes: "Forcing the arms overhead or lifting the chest to compensate."
+  },
+  pike_pushup: {
+    name: "Pike Push-Up",
+    primary: "shoulders",
+    secondary: ["triceps"],
+    weightFactor: 0,
+    steps: [
+      "Set up on your hands and feet with hips raised.",
+      "Bend your elbows to lower your head toward the floor under control.",
+      "Press back up without shifting the hips forward."
+    ],
+    mistakes: "Dropping onto your head or using momentum."
+  },
+  floor_calf_raise: {
+    name: "Floor Calf Raise",
+    primary: "calves",
+    secondary: [],
+    weightFactor: 0,
+    steps: [
+      "Stand upright with feet flat and hold a wall lightly if needed.",
+      "Lift both heels, pause, and lower them to the floor."
+    ],
+    mistakes: "Bouncing or rolling onto the edges of your feet."
+  },
+  dead_bug: {
+    name: "Dead Bug",
+    primary: "abs",
+    secondary: [],
+    weightFactor: 0,
+    steps: [
+      "Lie on your back with arms reaching up and knees bent above your hips.",
+      "Reach one arm back and the opposite leg out while keeping your lower back steady.",
+      "Return and alternate."
+    ],
+    mistakes: "Lowering the leg farther than you can control."
+  },
+  db_floor_press: {
+    name: "Dumbbell Floor Press",
+    primary: "chest",
+    secondary: ["triceps", "shoulders"],
+    weightFactor: 0.2,
+    steps: [
+      "Lie on the floor with knees bent and dumbbells above your chest.",
+      "Lower until your upper arms gently touch the floor.",
+      "Press back up without bouncing."
+    ],
+    mistakes: "Slamming the elbows into the floor."
+  },
+  db_braced_row: {
+    name: "Thigh-Braced Dumbbell Row",
+    primary: "back",
+    secondary: ["biceps", "forearms"],
+    weightFactor: 0.25,
+    steps: [
+      "Take a staggered stance and brace your free hand on the front thigh.",
+      "Hinge at the hips and draw the dumbbell toward your ribs.",
+      "Lower with control, then switch sides."
+    ],
+    mistakes: "Twisting the torso to lift the weight."
   }
 };
 

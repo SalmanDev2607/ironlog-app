@@ -20,6 +20,7 @@ function stripModules(content) {
 }
 
 const exercisesJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'exercises.js'), 'utf8'));
+const plannerJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'planner.js'), 'utf8'));
 const stateJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'state.js'), 'utf8'));
 const timerJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'timer.js'), 'utf8'));
 const iconsJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'icons.js'), 'utf8'));
@@ -63,6 +64,9 @@ ${cssContent}
   <script>
 // --- exercises.js ---
 ${exercisesJs}
+
+// --- planner.js ---
+${plannerJs}
 
 // --- state.js ---
 ${stateJs}

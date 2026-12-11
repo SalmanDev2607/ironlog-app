@@ -1254,6 +1254,43 @@ body:has(.rest-timer-bar) .toast-notice { bottom: calc(150px + env(safe-area-ins
   .toast-notice { animation: none !important; }
 }
 
+.plan-days { border: 0; margin: 16px 0 10px; padding: 0; min-width: 0; }
+.plan-days legend { color: var(--tx); font-size: 14px; font-weight: 700; margin-bottom: 8px; }
+.plan-day-options { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 5px; }
+.plan-day-options label { position: relative; min-width: 0; margin: 0; }
+.plan-day-options label > input, .plan-sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.plan-day-options label > span[aria-hidden] {
+  display: grid;
+  place-items: center;
+  min-height: 36px;
+  border: 1px solid var(--bd);
+  border-radius: 7px;
+  background: var(--bg);
+  color: var(--tx);
+  cursor: pointer;
+  text-transform: none;
+}
+.plan-day-options input:checked + span { background: var(--ac); color: var(--ax); border-color: var(--ac); }
+.plan-day-options input:focus-visible + span { outline: 2px solid var(--ac); outline-offset: 2px; }
+.plan-preferences { margin-bottom: 8px; }
+.plan-week { margin: 12px 0; }
+.plan-week summary { cursor: pointer; font-weight: 700; }
+.plan-week ul { list-style: none; padding: 0; margin: 6px 0; }
+.plan-week li { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--bd); }
+.plan-week li span { color: var(--mu); text-align: right; }
+.plan-avoid { max-height: 240px; margin-top: 6px; overflow: auto; }
+.plan-avoid label { display: flex; align-items: center; gap: 8px; padding: 5px 0; margin: 0; text-transform: none; }
+.plan-avoid input { width: auto; accent-color: var(--ac); }
+.plan-session-time { margin: 4px 0 0; }
+
   </style>
 </head>
 <body>
@@ -2375,6 +2412,137 @@ const DEFAULT_EXERCISES = {
       'Once weight reaches top, slowly roll it back down under control.'
     ],
     mistakes: 'Dropping arms; letting roller unwind fast.'
+  },
+  air_squat: {
+    name: "Bodyweight Squat",
+    primary: "quads",
+    secondary: ["glutes"],
+    weightFactor: 0,
+    steps: [
+      "Stand with feet about shoulder-width apart.",
+      "Bend your hips and knees together. Keep your feet planted as you sit down.",
+      "Press through both feet to stand."
+    ],
+    mistakes: "Letting the heels lift or rushing the descent."
+  },
+  reverse_lunge: {
+    name: "Bodyweight Reverse Lunge",
+    primary: "quads",
+    secondary: ["glutes"],
+    weightFactor: 0,
+    steps: [
+      "Step one foot back and lower both knees through a comfortable range.",
+      "Push through the front foot to return to standing.",
+      "Repeat on the other side."
+    ],
+    mistakes: "Pushing off hard with the back foot."
+  },
+  heel_walkout: {
+    name: "Heel Walkout",
+    primary: "hamstrings",
+    secondary: ["glutes"],
+    weightFactor: 0,
+    steps: [
+      "Lie on your back, bend your knees, and lift your hips into a bridge.",
+      "Take small alternating steps away on your heels.",
+      "Walk your feet back beneath your knees."
+    ],
+    mistakes: "Letting the hips drop or taking steps too far to control."
+  },
+  knee_pushup: {
+    name: "Knee Push-Up",
+    primary: "chest",
+    secondary: ["triceps", "shoulders"],
+    weightFactor: 0,
+    steps: [
+      "Place your hands and knees on the floor.",
+      "Keep a straight line from knees to shoulders as you lower.",
+      "Press away from the floor."
+    ],
+    mistakes: "Bending at the hips or flaring the elbows wide."
+  },
+  prone_w: {
+    name: "Prone W Raise",
+    primary: "back",
+    secondary: ["shoulders"],
+    weightFactor: 0,
+    steps: [
+      "Lie face down and bend your arms into a W.",
+      "Gently draw your shoulder blades inward and lift your hands and elbows.",
+      "Lower with control."
+    ],
+    mistakes: "Jerking your neck or arching your lower back."
+  },
+  reverse_snow_angel: {
+    name: "Prone Arm Sweep",
+    primary: "back",
+    secondary: ["shoulders"],
+    weightFactor: 0,
+    steps: [
+      "Lie face down with arms beside your hips.",
+      "Hover your hands just above the floor and sweep them outward as far as comfortable.",
+      "Return slowly."
+    ],
+    mistakes: "Forcing the arms overhead or lifting the chest to compensate."
+  },
+  pike_pushup: {
+    name: "Pike Push-Up",
+    primary: "shoulders",
+    secondary: ["triceps"],
+    weightFactor: 0,
+    steps: [
+      "Set up on your hands and feet with hips raised.",
+      "Bend your elbows to lower your head toward the floor under control.",
+      "Press back up without shifting the hips forward."
+    ],
+    mistakes: "Dropping onto your head or using momentum."
+  },
+  floor_calf_raise: {
+    name: "Floor Calf Raise",
+    primary: "calves",
+    secondary: [],
+    weightFactor: 0,
+    steps: [
+      "Stand upright with feet flat and hold a wall lightly if needed.",
+      "Lift both heels, pause, and lower them to the floor."
+    ],
+    mistakes: "Bouncing or rolling onto the edges of your feet."
+  },
+  dead_bug: {
+    name: "Dead Bug",
+    primary: "abs",
+    secondary: [],
+    weightFactor: 0,
+    steps: [
+      "Lie on your back with arms reaching up and knees bent above your hips.",
+      "Reach one arm back and the opposite leg out while keeping your lower back steady.",
+      "Return and alternate."
+    ],
+    mistakes: "Lowering the leg farther than you can control."
+  },
+  db_floor_press: {
+    name: "Dumbbell Floor Press",
+    primary: "chest",
+    secondary: ["triceps", "shoulders"],
+    weightFactor: 0.2,
+    steps: [
+      "Lie on the floor with knees bent and dumbbells above your chest.",
+      "Lower until your upper arms gently touch the floor.",
+      "Press back up without bouncing."
+    ],
+    mistakes: "Slamming the elbows into the floor."
+  },
+  db_braced_row: {
+    name: "Thigh-Braced Dumbbell Row",
+    primary: "back",
+    secondary: ["biceps", "forearms"],
+    weightFactor: 0.25,
+    steps: [
+      "Take a staggered stance and brace your free hand on the front thigh.",
+      "Hinge at the hips and draw the dumbbell toward your ribs.",
+      "Lower with control, then switch sides."
+    ],
+    mistakes: "Twisting the torso to lift the weight."
   }
 };
 
@@ -2639,8 +2807,191 @@ function getSuggestedWeight(exId, state, exercisesDict = DEFAULT_EXERCISES, prev
 }
 
 
+// --- planner.js ---
+// Deterministic workout planning for the offline app.
+
+
+const PLAN_EQUIPMENT = { gym: 'Full gym', dumbbells: 'Dumbbells', bodyweight: 'Bodyweight' };
+const PLAN_GOALS = { gain: 'Build muscle', lose: 'Lose fat', both: 'Recomposition' };
+const PLAN_MINUTES = [20, 30, 45, 60, 75];
+const DEFAULT_PLAN = { days: [1, 3, 5], equipment: 'gym', minutes: 45, avoid: [] };
+
+const MOVEMENTS = {
+  knee: {
+    gym: ['lp', 'sq', 'goblet', 'le'], dumbbells: ['goblet', 'lunge'], bodyweight: ['air_squat', 'reverse_lunge']
+  },
+  hinge: {
+    gym: ['db_rdl', 'rd', 'lc', 'glute_bridge'], dumbbells: ['db_rdl', 'glute_bridge'], bodyweight: ['glute_bridge', 'heel_walkout']
+  },
+  press: {
+    gym: ['cmp', 'bp', 'dbp', 'pu'], dumbbells: ['db_floor_press', 'pu'], bodyweight: ['knee_pushup', 'pu']
+  },
+  pull: {
+    gym: ['cr', 'lt', 'csr', 'br'], dumbbells: ['db_braced_row'], bodyweight: ['prone_w', 'reverse_snow_angel']
+  },
+  pullExtra: {
+    gym: ['lt', 'sao', 'cr'], dumbbells: [], bodyweight: ['reverse_snow_angel', 'prone_w']
+  },
+  shoulder: {
+    gym: ['dsp', 'lr', 'cable_lr'], dumbbells: ['lr', 'fr'], bodyweight: ['pike_pushup', 'prone_w']
+  },
+  glute: {
+    gym: ['ht', 'abductor', 'glute_bridge'], dumbbells: ['glute_bridge', 'lunge'], bodyweight: ['glute_bridge', 'reverse_lunge']
+  },
+  calf: {
+    gym: ['seated_cf', 'leg_press_cf', 'floor_calf_raise'], dumbbells: ['floor_calf_raise'], bodyweight: ['floor_calf_raise']
+  },
+  core: {
+    gym: ['cc', 'dead_bug'], dumbbells: ['dead_bug'], bodyweight: ['dead_bug']
+  },
+  biceps: {
+    gym: ['hc', 'cable_curl'], dumbbells: ['hc'], bodyweight: []
+  },
+  triceps: {
+    gym: ['pd', 'rope_ext'], dumbbells: ['oe'], bodyweight: ['knee_pushup']
+  }
+};
+
+const FOCUS = {
+  full: ['Full body', ['knee', 'press', 'pull', 'hinge'], ['shoulder', 'core', 'calf', 'biceps', 'triceps', 'glute']],
+  upper: ['Upper body', ['press', 'pull', 'shoulder'], ['biceps', 'triceps', 'core']],
+  lower: ['Lower body', ['knee', 'hinge', 'glute'], ['calf', 'core']],
+  push: ['Push', ['press', 'shoulder', 'triceps'], ['core']],
+  pull: ['Pull', ['pull', 'biceps'], ['pullExtra', 'core']]
+};
+const PLAN_EXERCISE_IDS = new Set(Object.values(MOVEMENTS).flatMap(slot => Object.values(slot).flat()));
+
+function normalizePlan(value) {
+  if (!value || !Array.isArray(value.days)) return null;
+  const days = [...new Set(value.days)].filter(day => Number.isInteger(day) && day >= 0 && day <= 6)
+    .sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7));
+  if (!days.length || days.length > 6 || !Object.hasOwn(PLAN_EQUIPMENT, value.equipment) || !PLAN_MINUTES.includes(value.minutes)) return null;
+  const avoid = Array.isArray(value.avoid) ? [...new Set(value.avoid)].filter(id => PLAN_EXERCISE_IDS.has(id)).sort() : [];
+  return { days, equipment: value.equipment, minutes: value.minutes, avoid };
+}
+
+function getPlanExerciseOptions(equipment) {
+  return [...new Set(Object.values(MOVEMENTS).flatMap(slot => slot[equipment] || []))]
+    .sort((a, b) => DEFAULT_EXERCISES[a].name.localeCompare(DEFAULT_EXERCISES[b].name));
+}
+
+function getPlanGoal(profile) {
+  return profile?.o === 'lose' || profile?.o === 'gain' ? profile.o : 'both';
+}
+
+function sessionSplit(days) {
+  const adjacent = days.some((day, index) => (day + 1) % 7 === days[(index + 1) % days.length]);
+  if (days.length <= 3 && !adjacent) return days.map(() => 'full');
+  if (days.length === 2) return ['upper', 'lower'];
+  if (days.length === 3) return ['push', 'pull', 'lower'];
+  if (days.length === 4) return ['upper', 'lower', 'upper', 'lower'];
+  if (days.length === 5) return ['upper', 'lower', 'push', 'pull', 'lower'];
+  return ['push', 'pull', 'lower', 'push', 'pull', 'lower'];
+}
+
+function buildPlanDay(plan, profile, focus, index, variation) {
+  const [name, required, optional] = FOCUS[focus];
+  const novice = profile?.l === 'b';
+  const goal = getPlanGoal(profile);
+  const priorities = new Set(profile?.pri);
+  const exclusions = new Set(plan.avoid);
+  const targets = {};
+  let seconds = 4 * 60; // warm-up allowance
+  const limit = plan.minutes * 60;
+  const plannedActivity = goal === 'lose' && plan.minutes >= 30 ? 10 : 0;
+  const strengthLimit = limit - plannedActivity * 60;
+  const volumeReserve = goal === 'gain' ? (novice ? 135 : 270) : 0;
+  let accessories = 0;
+
+  const candidates = slot => {
+    const pool = MOVEMENTS[slot][plan.equipment].filter(id => !exclusions.has(id));
+    // Keep beginner movements stable so there is a consistent baseline to practice.
+    const offset = novice || pool.length === 0 ? 0 : (variation + Number(slot === 'press' && plan.equipment === 'bodyweight')) % pool.length;
+    return [...pool.slice(offset), ...pool.slice(0, offset)].sort((a, b) =>
+      Number(priorities.has(DEFAULT_EXERCISES[b].primary)) - Number(priorities.has(DEFAULT_EXERCISES[a].primary)));
+  };
+  const preferred = optional.slice().sort((a, b) =>
+    Number(candidates(b).some(id => priorities.has(DEFAULT_EXERCISES[id].primary))) -
+    Number(candidates(a).some(id => priorities.has(DEFAULT_EXERCISES[id].primary))));
+
+  for (const slot of [...required, ...preferred]) {
+    const main = required.includes(slot);
+    if (!main && accessories >= (novice ? 2 : 3)) continue;
+    const pool = candidates(slot);
+    const id = pool.find(option => !Object.hasOwn(targets, option));
+    if (!id) continue;
+    const rest = main && plan.minutes >= 30 && !(plannedActivity && plan.minutes === 30) ? 90 : 60;
+    const cost = 2 * (45 + rest) + 30;
+    if (seconds + cost > (main ? limit : strengthLimit - volumeReserve)) continue;
+    targets[id] = {
+      sets: 2,
+      min: main ? (novice ? 8 : 6) : 10,
+      max: main ? 12 : 15,
+      rest,
+      bodyweight: plan.equipment === 'bodyweight' || DEFAULT_EXERCISES[id].weightFactor === 0
+    };
+    if (!main) accessories++;
+    seconds += cost;
+  }
+
+  // Add volume to the chosen training priorities within the time budget.
+  const ordered = Object.keys(targets).sort((a, b) =>
+    Number(priorities.has(DEFAULT_EXERCISES[b].primary)) - Number(priorities.has(DEFAULT_EXERCISES[a].primary)));
+  let addedSets = 0;
+  for (const id of ordered) {
+    const target = targets[id];
+    const priority = priorities.has(DEFAULT_EXERCISES[id].primary);
+    const allowed = goal === 'gain' ? (!novice || addedSets < 1) : goal === 'both' && priority && !novice;
+    const cost = 45 + target.rest;
+    if (!allowed || seconds + cost > strengthLimit) continue;
+    target.sets++;
+    addedSets++;
+    seconds += cost;
+  }
+
+  const ids = Object.keys(targets);
+  const activity = ids.length && plannedActivity && seconds + plannedActivity * 60 <= limit ? plannedActivity : 0;
+  return {
+    name: `${name} · Day ${index + 1}`,
+    ids, targets, activity,
+    minutes: ids.length ? Math.ceil(seconds / 60) + activity : 0
+  };
+}
+
+function getPersonalizedWeek(state) {
+  const plan = normalizePlan(state.plan);
+  if (!plan || !state.p) return [];
+  const split = sessionSplit(plan.days);
+  return plan.days.map((day, index) => {
+    const focus = split[index];
+    const variation = split.slice(0, index).filter(item => item === focus).length;
+    return { day, ...buildPlanDay(plan, state.p, focus, index, variation) };
+  });
+}
+
+function getTrainingSchedule(state, date = new Date()) {
+  const override = state.ov;
+  const hasOverride = override?.d === getLocalDate(date) &&
+    (Number.isInteger(override.i) || Object.hasOwn(state.routines || {}, override.r));
+  if (hasOverride || !state.plan) return getScheduledWorkout(state, date);
+  const planDay = getPersonalizedWeek(state).find(session => session.day === date.getDay());
+  return planDay?.ids.length ? [planDay.name, planDay.ids, planDay] : null;
+}
+
+function cleanPlanTargets(raw) {
+  if (!raw || typeof raw !== 'object') return {};
+  return Object.fromEntries(Object.entries(raw).filter(([id, target]) =>
+    Object.hasOwn(DEFAULT_EXERCISES, id) && target &&
+    Number.isInteger(target.sets) && target.sets >= 1 && target.sets <= 5 &&
+    Number.isInteger(target.min) && Number.isInteger(target.max) && target.min > 0 && target.max >= target.min &&
+    target.max <= 30 && [60, 90].includes(target.rest) && typeof target.bodyweight === 'boolean'
+  ).map(([id, { sets, min, max, rest, bodyweight }]) => [id, { sets, min, max, rest, bodyweight }]));
+}
+
+
 // --- state.js ---
 // IronLog State Management & Persistence
+
 
 
 
@@ -2649,6 +3000,7 @@ const ACCOUNT_KEY = 'il.local-account';
 
 const DEFAULT_STATE = {
   p: null, // Profile: { g: 'm', a: 28, h: 178, w: 75, o: 'gain', l: 'i', pri: [] }
+  plan: null, // Personalized workout preferences
   w: [],   // Weight log: [{ d: '2026-10-24', w: 75.0 }]
   m: [],   // Body measurements: [{ d: '2026-10-24', v: { chest: 100, ... } }]
   s: [],   // Completed workouts: [{ d: '2026-10-24', n: 'Push A', start, end, sets: [] }]
@@ -2675,7 +3027,7 @@ let onSaveListener = null;
 let lastStoredJson = null;
 let storageError = null;
 
-const SYNC_FIELDS = ['p', 'u', 'wu', 'theme', 'restTimerDuration', 'soundEnabled', 'hapticsEnabled', 'pr', 'c'];
+const SYNC_FIELDS = ['p', 'plan', 'u', 'wu', 'theme', 'restTimerDuration', 'soundEnabled', 'hapticsEnabled', 'pr', 'c'];
 const DEVICE_FIELDS = ['a', 'ov', 'x'];
 
 function getTodayDate(date = new Date()) {
@@ -2711,6 +3063,13 @@ function cleanWorkout(workout) {
   else delete clean.notes;
   if (Array.isArray(workout.exerciseIds)) clean.exerciseIds = cleanExerciseIds(workout.exerciseIds);
   else delete clean.exerciseIds;
+  if (workout.planDay && clean.exerciseIds) {
+    const targets = cleanPlanTargets(workout.planDay.targets);
+    const minutes = workout.planDay.minutes;
+    if (Object.keys(targets).length && Number.isInteger(minutes) && minutes >= 0 && minutes <= 75) {
+      clean.planDay = { targets, minutes, activity: workout.planDay.activity === 10 ? 10 : 0 };
+    } else delete clean.planDay;
+  } else delete clean.planDay;
   const rest = workout.rest;
   if (Number.isInteger(rest?.pausedSeconds) && rest.pausedSeconds > 0) clean.rest = { pausedSeconds: rest.pausedSeconds };
   else if (Number.isFinite(rest?.deadline) && rest.deadline > 0) clean.rest = { deadline: rest.deadline };
@@ -2724,6 +3083,7 @@ function normalizeState(raw) {
   if (isRecord(raw.p) && positiveNumber(raw.p.h) && positiveNumber(raw.p.w)) {
     state.p = { ...raw.p, pri: Array.isArray(raw.p.pri) ? raw.p.pri.filter(m => MUSCLE_GROUPS.includes(m)) : [] };
   }
+  state.plan = normalizePlan(raw.plan);
   for (const key of ['w', 'm']) {
     if (!Array.isArray(raw[key])) continue;
     const entries = new Map();
@@ -3911,6 +4271,7 @@ function initSync(onUpdateCallback) {
 
 
 
+
 const CACHE_STORAGE_KEY = 'il_chatbot_cache_v5';
 const HISTORY_STORAGE_KEY = 'il_chatbot_history_v5';
 const AI_CONFIG_STORAGE_KEY = 'il_ai_config_v2';
@@ -3959,15 +4320,15 @@ Open the Progress tab to see the front and back recovery map.`
     title: '15 Workout Splits & Custom Daily Routines',
     category: 'splits',
     keywords: ['workout', 'routine', 'split', 'splits', 'ppl', 'push', 'pull', 'legs', 'upper', 'lower', 'arnold', 'full', 'body', 'schedule'],
-    content: `IronLog includes 15 workout templates. The default schedule is Push A on Monday, Pull A on Tuesday, Legs A on Wednesday, Push B on Thursday, Pull B on Friday, Legs B on Saturday, and rest on Sunday.
-Use Workout plan on the Today tab to select another template or rest. Use Skip or Add an exercise to adjust the movement list.`
+    content: `IronLog can plan workouts around your goal, experience, training days, equipment, available time, and exercises you want to leave out.
+Use Edit training plan on the Today tab to adjust those preferences. The fat-loss goal keeps resistance work and may set aside time for optional activity. Workout plan also offers built-in templates, saved routines, and a rest day.`
   },
   {
     id: 'exercise_library',
-    title: '82-Exercise Library & Muscle Group Targets',
+    title: 'Exercise Library & Muscle Group Targets',
     category: 'exercises',
     keywords: ['exercise', 'exercises', 'library', 'chest', 'back', 'lats', 'shoulders', 'biceps', 'triceps', 'quads', 'hamstrings', 'glutes', 'calves', 'abs', 'list'],
-    content: `IronLog comes with 82 pre-programmed hypertrophy movements across 11 muscle groups:
+    content: `IronLog includes 93 exercises across 11 muscle groups:
 • Chest: Flat Dumbbell Bench Press, Incline Barbell Press, Cable Chest Fly, Dips.
 • Back / Lats: Barbell Bent-Over Row, Lat Pulldown, Seated Cable Row, Pull-Ups.
 • Shoulders: Overhead Barbell Press, Dumbbell Lateral Raise, Cable Face Pull, Rear Delt Fly.
@@ -4470,7 +4831,7 @@ function buildLiveUserContext() {
   const now = new Date();
   const dayAfterTomorrowDate = dateWithOffset(now, 2);
   const getPlan = date => {
-    const plan = getScheduledWorkout(state, date);
+    const plan = getTrainingSchedule(state, date);
     return [plan?.[0] || 'Rest Day', (plan?.[1] || []).map(id => DEFAULT_EXERCISES[id]?.name || id)];
   };
   const [todaySplitName, todayExercises] = getPlan(now);
@@ -4693,13 +5054,19 @@ function resolveWorkoutScheduleQuery(query, date = new Date()) {
 
   const isToday = getTodayDate(target) === getTodayDate(date);
   const active = isToday ? state.a : null;
-  const workout = active?.exerciseIds ? [active.n || 'Workout', active.exerciseIds] : getScheduledWorkout(state, target);
+  const workout = active?.exerciseIds ? [active.n || 'Workout', active.exerciseIds, active.planDay] : getTrainingSchedule(state, target);
   if (!workout) return `**${label} is scheduled as a Rest Day.** You can choose a different workout on the Today tab.`;
-  const [name, planned] = workout;
-  const mods = state.x?.d === getTodayDate(target) ? state.x : null;
-  const exercises = [...new Set([...planned, ...(mods?.add || [])])].filter(id => !mods?.rm.includes(id));
-  return `**${label}'s Scheduled Routine: ${name}**\n\n${exercises.map(id =>
-    `• **${state.customExercises[id]?.name || DEFAULT_EXERCISES[id]?.name || id}**`).join('\n')}`;
+  const [name, planned, session] = workout;
+  const mods = state.x?.d === (active?.d || getTodayDate(target)) ? state.x : null;
+  const logged = new Set(active?.sets?.map(set => set.ex));
+  const exercises = [...new Set([...planned, ...(mods?.add || []), ...logged])].filter(id => !mods?.rm.includes(id) || logged.has(id));
+  const details = exercises.map(id => {
+    const prescription = session?.targets[id];
+    return `• **${state.customExercises[id]?.name || DEFAULT_EXERCISES[id]?.name || id}**${prescription
+      ? ` · ${prescription.sets} sets of ${prescription.min}–${prescription.max}` : ''}`;
+  });
+  if (session?.activity) details.push(`Optional activity · ${session.activity} minutes`);
+  return `**${label}'s Scheduled Routine: ${name}**\n\n${details.join('\n')}`;
 }
 
 /**
@@ -5474,6 +5841,7 @@ if (typeof window !== 'undefined') {
 
 
 
+
 // DOM Element shortcuts
 const $ = (id) => document.getElementById(id);
 
@@ -5662,8 +6030,8 @@ function getFormattedHeaderDate() {
  */
 function getTodayWorkout() {
   const state = getState();
-  if (state.a?.exerciseIds) return [state.a.n || 'Workout', state.a.exerciseIds];
-  return getScheduledWorkout(state, new Date(state.a?.start || Date.now()));
+  if (state.a?.exerciseIds) return [state.a.n || 'Workout', state.a.exerciseIds, state.a.planDay];
+  return getTrainingSchedule(state, new Date(state.a?.start || Date.now()));
 }
 
 /**
@@ -5912,7 +6280,7 @@ function renderOnboardingView() {
     ${renderHeader()}
     <div class="c c-highlight">
       <h2>Set up your training profile</h2>
-      <p class="mu">Your profile helps IronLog suggest starting weights and track your progress.</p>
+      <p class="mu">Tell IronLog what you’re training for and when you can train.</p>
       
       <label for="ob_gender">Gender</label>
       <select id="ob_gender">
@@ -5949,20 +6317,59 @@ function renderOnboardingView() {
 
       <label for="ob_level">Experience Level</label>
       <select id="ob_level">
-        <option value="b">Beginner (&lt; 1 year lifting)</option>
-        <option value="i" selected>Intermediate (1–3 years lifting)</option>
+        <option value="b" selected>Beginner (&lt; 1 year lifting)</option>
+        <option value="i">Intermediate (1–3 years lifting)</option>
         <option value="a">Advanced (3+ years lifting)</option>
       </select>
 
-      <div class="mu-sm" style="margin-top:12px">
-        Schedule: 6-day Push-Pull-Legs split (Monday to Saturday), Sunday Rest. You can customize daily workouts anytime.
-      </div>
+      ${renderPlanPreferences(DEFAULT_PLAN)}
 
       <button class="w" style="margin-top:16px" onclick="IronLog.saveOnboarding()">
         Go to Today
       </button>
     </div>
   `;
+}
+
+const PLAN_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+function renderPlanPreferences(plan) {
+  return `
+    <fieldset class="plan-days">
+      <legend>Training days</legend>
+      <div class="plan-day-options">${[1, 2, 3, 4, 5, 6, 0].map(day => `
+        <label><input type="checkbox" name="trainingDay" value="${day}" ${plan.days.includes(day) ? 'checked' : ''}>
+          <span aria-hidden="true">${PLAN_WEEKDAYS[day].slice(0, 3)}</span><span class="plan-sr-only">${PLAN_WEEKDAYS[day]}</span>
+        </label>`).join('')}</div>
+    </fieldset>
+    <div class="gr plan-preferences">
+      <div><label for="planEquipment">Equipment</label>
+        <select id="planEquipment" onchange="IronLog.showPlanExerciseChoices()">${Object.entries(PLAN_EQUIPMENT).map(([id, name]) =>
+          `<option value="${id}" ${plan.equipment === id ? 'selected' : ''}>${name}</option>`).join('')}</select></div>
+      <div><label for="planMinutes">Time per workout</label>
+        <select id="planMinutes">${PLAN_MINUTES.map(minutes =>
+          `<option value="${minutes}" ${plan.minutes === minutes ? 'selected' : ''}>${minutes} minutes</option>`).join('')}</select></div>
+    </div>`;
+}
+
+function readPlanPreferences() {
+  return normalizePlan({
+    days: [...document.querySelectorAll('input[name="trainingDay"]:checked')].map(input => Number(input.value)),
+    equipment: $('planEquipment').value,
+    minutes: Number($('planMinutes').value),
+    avoid: [...document.querySelectorAll('input[name="avoidPlanExercise"]:checked')].map(input => input.value)
+  });
+}
+
+function renderPersonalizedWeek(state) {
+  if (!state.plan) return '<p class="mu-sm">Set your training days, equipment, and goal for a plan that fits your week.</p>';
+  const week = getPersonalizedWeek(state);
+  return `<details class="plan-week">
+    <summary>Weekly plan · ${PLAN_GOALS[getPlanGoal(state.p)]}</summary>
+    <ul>${week.map(day => `<li><strong>${PLAN_WEEKDAYS[day.day]}</strong><span>${day.ids.length
+      ? `${day.name.split(' · ')[0]} · about ${day.minutes} min` : 'No exercises match'}</span></li>`).join('')}</ul>
+    <p class="mu-sm">Choose priority muscles in Body to influence your plan.</p>
+  </details>`;
 }
 
 /**
@@ -5972,6 +6379,7 @@ function renderTodayView() {
   const state = getState();
   const allEx = getAllExercises();
   const todayWorkout = getTodayWorkout();
+  const planned = todayWorkout?.[2];
   const todayStr = getTodayDate();
   const mods = getDailyMods();
   const unit = state.wu;
@@ -6000,7 +6408,8 @@ function renderTodayView() {
         <div class="r sb">
           <div>
             <div class="workout-kicker">Today’s plan</div>
-            <h2>${todayWorkout ? escapeMarkup(todayWorkout[0]) : 'Rest Day'}</h2>
+            <h2>${todayWorkout ? escapeMarkup(todayWorkout[0]) : (state.plan?.days.includes(new Date().getDay()) && state.ov?.d !== todayStr ? 'No matching workout' : 'Rest Day')}</h2>
+            ${planned ? `<p class="mu-sm plan-session-time">About ${planned.minutes} min${planned.activity ? ' including optional activity' : ''}</p>` : ''}
           </div>
           ${todayWorkout ? `
             <div style="text-align:right">
@@ -6020,7 +6429,7 @@ function renderTodayView() {
       <label for="workoutPlan">Workout plan</label>
       <div class="routine-plan-actions">
         <select id="workoutPlan" onchange="IronLog.setDayOverride(this.value)">
-          <option value="auto" ${currentOverrideVal === 'auto' ? 'selected' : ''}>Automatic (by weekday)</option>
+          <option value="auto" ${currentOverrideVal === 'auto' ? 'selected' : ''}>${state.plan ? 'Personalized schedule' : 'Automatic (by weekday)'}</option>
           ${savedRoutines.length ? `<optgroup label="My routines">${savedRoutines.map(([id, plan]) => `
             <option value="${id}" ${currentOverrideVal === id ? 'selected' : ''}>${escapeMarkup(plan.name)}</option>
           `).join('')}</optgroup>` : ''}
@@ -6031,6 +6440,8 @@ function renderTodayView() {
         </select>
         <button class="g" onclick="IronLog.openRoutineList()">My routines</button>
       </div>
+      ${renderPersonalizedWeek(state)}
+      <button class="g sm" onclick="IronLog.openPlanSettings()">${state.plan ? 'Edit training plan' : 'Personalize my plan'}</button>
     </div>
   `;
 
@@ -6060,7 +6471,7 @@ function renderTodayView() {
       if (!recoveryByMuscle.has(ex.primary)) recoveryByMuscle.set(ex.primary, getMuscleRecovery(ex.primary, state, allEx));
       if (!scoreByMuscle.has(ex.primary)) scoreByMuscle.set(ex.primary, getMuscleScore(ex.primary, state, measurements) ?? 1);
       const rec = recoveryByMuscle.get(ex.primary);
-      if (rec.status === 'red' && !customRoutine && !mods.fo.includes(id) && !state.a?.sets.some(set => set.ex === id)) {
+      if (rec.status === 'red' && !planned && !customRoutine && !mods.fo.includes(id) && !state.a?.sets.some(set => set.ex === id)) {
         recoveringExercises.push(id);
       } else {
         readyExercises.push(id);
@@ -6068,7 +6479,7 @@ function renderTodayView() {
     });
 
     // Prioritize lagging muscles
-    if (!customRoutine) readyExercises.sort((a, b) => {
+    if (!customRoutine && !planned) readyExercises.sort((a, b) => {
       const scoreA = scoreByMuscle.get(allEx[a].primary);
       const scoreB = scoreByMuscle.get(allEx[b].primary);
       return scoreA - scoreB;
@@ -6077,20 +6488,26 @@ function renderTodayView() {
     // Render Ready Exercises
     readyExercises.forEach(id => {
       const ex = allEx[id];
-      const targetSetsCount = getTargetSets(ex.primary, state, measurements);
+      const target = planned?.targets[id];
+      const targetSetsCount = target?.sets ?? getTargetSets(ex.primary, state, measurements);
       const loggedSets = state.a ? state.a.sets.filter(s => s.ex === id) : [];
       const workingSets = loggedSets.filter(set => set.type !== 'warmup');
       const previous = recentSets.get(id);
       const previousSet = previous?.sets[Math.min(workingSets.length, previous.sets.length - 1)];
       const score = getMuscleScore(ex.primary, state, measurements);
       const isPriority = (state.p.pri || []).includes(ex.primary);
-      const repRange = state.p.g === 'f' ? '8–15' : '6–12';
+      const repRange = target ? `${target.min}–${target.max}` : (state.p.g === 'f' ? '8–15' : '6–12');
 
       // Suggested weight
-      const lastSuggestedKg = previousSet?.w ?? workingSets.at(-1)?.w ?? getSuggestedWeight(id, state, allEx, null);
-      const suggestedDisplayVal = weightInputValue(lastSuggestedKg, unit);
+      const recentWorkingSet = target && previousSet && (previousSet.r < target.min || (target.bodyweight && previousSet.w > 0)) ? null : previousSet;
+      const lastSuggestedKg = target
+        ? (workingSets.at(-1)?.w ?? recentWorkingSet?.w ?? (target.bodyweight ? 0 : null))
+        : (previousSet?.w ?? workingSets.at(-1)?.w ?? getSuggestedWeight(id, state, allEx, null));
+      const suggestedDisplayVal = lastSuggestedKg === null ? '' : weightInputValue(lastSuggestedKg, unit);
       const stepVal = unit === 'lbs' ? '5' : '1.25';
-      const suggestedReps = previousSet?.r ?? workingSets.at(-1)?.r ?? 10;
+      const suggestedReps = target
+        ? Math.min(target.max, Math.max(target.min, workingSets.at(-1)?.r ?? recentWorkingSet?.r ?? target.min))
+        : (previousSet?.r ?? workingSets.at(-1)?.r ?? 10);
 
       html += `
         <div class="c">
@@ -6104,14 +6521,15 @@ function renderTodayView() {
 
           <div class="r" style="margin:6px 0;flex-wrap:wrap">
             <span class="t">${ex.primary}</span>
-            ${score && score < 0.93 ? '<span class="t t-ac">Below Target (+1 set)</span>' : ''}
-            ${score && score >= 1.02 ? '<span class="t">At Target (2 sets)</span>' : ''}
-            ${isPriority ? '<span class="t t-ac">Priority Focus (+1 set)</span>' : ''}
+            ${!target && score && score < 0.93 ? '<span class="t t-ac">Below Target (+1 set)</span>' : ''}
+            ${!target && score && score >= 1.02 ? '<span class="t">At Target (2 sets)</span>' : ''}
+            ${isPriority ? `<span class="t t-ac">${target ? 'Priority muscle' : 'Priority Focus (+1 set)'}</span>` : ''}
           </div>
 
           <div class="mu-sm" style="margin-bottom:8px">
             <b>${state.a ? `${workingSets.length} / ` : ''}${targetSetsCount} working sets</b> · <b>${repRange} reps</b>
-            ${customRoutine && recoveryByMuscle.get(ex.primary).status === 'red' ? '<span class="t t-yl">Recovering</span>' : ''}
+            ${target ? ` · ${target.rest}s rest` : ''}
+            ${(customRoutine || planned) && recoveryByMuscle.get(ex.primary).status === 'red' ? '<span class="t t-yl">Recently trained</span>' : ''}
           </div>
           ${previousSet ? `<p class="previous-set">Last session <b>${setLabel(previousSet, unit)}</b> <span>${previous.date}</span></p>` : ''}
 
@@ -6135,7 +6553,7 @@ function renderTodayView() {
                   <label for="w_${id}">Weight (${unit})</label>
                   <div class="input-stepper">
                     <button type="button" onclick="IronLog.stepInput('w_${id}', -${stepVal})" aria-label="Decrease weight">−</button>
-                    <input id="w_${id}" type="number" inputmode="decimal" min="0" step="any" value="${suggestedDisplayVal}" required>
+                    <input id="w_${id}" type="number" inputmode="decimal" min="0" step="any" value="${suggestedDisplayVal}" ${lastSuggestedKg === null ? 'placeholder="Choose load"' : ''} required>
                     <button type="button" onclick="IronLog.stepInput('w_${id}', ${stepVal})" aria-label="Increase weight">+</button>
                   </div>
                 </div>
@@ -6158,6 +6576,8 @@ function renderTodayView() {
         </div>
       `;
     });
+
+    if (planned?.activity) html += `<div class="c"><h3>Optional activity</h3><p class="mu">${planned.activity} minutes of brisk walking or another activity you enjoy, at a pace where you can still talk.</p></div>`;
 
     // Recovering Exercises Card
     if (recoveringExercises.length > 0) {
@@ -6386,7 +6806,8 @@ function renderBodyView() {
     <div class="c">
       <h3>Target Muscle Focus</h3>
       <div class="mu-sm" style="margin-bottom:8px">
-        Tap to toggle priority muscles. Selected muscles receive <b>+1 extra set</b> in every workout and accelerated monthly growth projections:
+        ${state.plan ? 'Your personalized plan gives these muscles priority when time and equipment allow.' :
+          'In built-in routines, priority muscles receive one additional set per matching exercise.'}
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:6px">
         ${MUSCLE_GROUPS.map(m => `
@@ -6783,6 +7204,10 @@ function renderSettingsView() {
 
   html += `
     <div class="c">
+      <div class="r sb"><h2>Training plan</h2><button class="g sm" onclick="IronLog.openPlanSettings()">${state.plan ? 'Edit plan' : 'Personalize my plan'}</button></div>
+      ${renderPersonalizedWeek(state)}
+    </div>
+    <div class="c">
       <h2>Preferences</h2>
 
       <label for="settingsTheme">Display theme</label>
@@ -7175,13 +7600,78 @@ window.IronLog = {
     const l = $('ob_level').value;
 
     if (!validProfileNumbers(a, h, w)) return;
+    const plan = readPlanPreferences();
+    if (!plan) return showToast('Choose one to six training days.');
 
     const state = getState();
+    const previous = { p: state.p, w: state.w, plan: state.plan };
     state.p = { g, a, h, w, o, l, pri: [] };
+    state.plan = plan;
     if (!state.w.length) state.w = [{ d: getTodayDate(), w }];
-    if (!saveLocalChanges()) return;
+    if (!saveLocalChanges()) { Object.assign(state, previous); return; }
     renderApp();
     showToast('Your profile is ready.');
+  },
+
+  openPlanSettings() {
+    const state = getState();
+    const plan = state.plan || DEFAULT_PLAN;
+    const goal = getPlanGoal(state.p);
+    const choices = [...new Set(Object.keys(PLAN_EQUIPMENT).flatMap(getPlanExerciseOptions))]
+      .sort((a, b) => DEFAULT_EXERCISES[a].name.localeCompare(DEFAULT_EXERCISES[b].name));
+    openModal(`
+      <h2>Personalize your workouts</h2>
+      <form id="personalPlanForm" onsubmit="event.preventDefault(); IronLog.savePersonalPlan()">
+        <div class="gr">
+          <div><label for="planGoal">Training goal</label>
+            <select id="planGoal">${Object.entries(PLAN_GOALS).map(([id, name]) =>
+              `<option value="${id}" ${id === goal ? 'selected' : ''}>${name}</option>`).join('')}</select></div>
+          <div><label for="planExperience">Experience</label>
+            <select id="planExperience">${[['b', 'Beginner'], ['i', 'Intermediate'], ['a', 'Advanced']].map(([id, name]) =>
+              `<option value="${id}" ${id === state.p.l ? 'selected' : ''}>${name}</option>`).join('')}</select></div>
+        </div>
+        ${renderPlanPreferences(plan)}
+        <p id="planBodyweightNote" class="mu-sm" hidden>At home without equipment, upper-back work uses floor exercises.</p>
+        <details class="plan-week">
+          <summary>Exercises to leave out</summary>
+          <div class="plan-avoid">${choices.map(id => `<label data-plan-exercise="${id}">
+            <input type="checkbox" name="avoidPlanExercise" value="${id}" ${plan.avoid.includes(id) ? 'checked' : ''}>
+            ${escapeMarkup(DEFAULT_EXERCISES[id].name)}</label>`).join('')}</div>
+        </details>
+        <p id="planError" class="form-error" role="alert" hidden></p>
+        ${state.a ? '<p class="mu-sm">Your active workout keeps its current exercises and targets.</p>' : ''}
+        <div class="data-actions dialog-actions"><button type="submit">Save training plan</button>
+          <button class="g" type="button" onclick="IronLog.closeModal()">Cancel</button></div>
+      </form>`);
+    IronLog.showPlanExerciseChoices();
+  },
+
+  showPlanExerciseChoices() {
+    const note = $('planBodyweightNote');
+    if (!note) return;
+    const equipment = $('planEquipment').value;
+    const available = new Set(getPlanExerciseOptions(equipment));
+    note.hidden = equipment !== 'bodyweight';
+    for (const label of document.querySelectorAll('[data-plan-exercise]')) label.hidden = !available.has(label.dataset.planExercise);
+  },
+
+  savePersonalPlan() {
+    const error = $('planError');
+    const plan = readPlanPreferences();
+    if (!plan) return showFormError(error, 'Choose one to six training days.');
+    const state = getState();
+    const profile = { ...state.p, o: $('planGoal').value, l: $('planExperience').value };
+    if (getPersonalizedWeek({ ...state, p: profile, plan }).some(day => !day.ids.length)) {
+      return showFormError(error, 'Allow more exercises so every training day has a workout.');
+    }
+    const previous = { plan: state.plan, p: state.p, ov: state.ov, x: state.x, pr: state.pr };
+    Object.assign(state, { plan, p: profile });
+    if (!state.a) Object.assign(state, { ov: null, x: null });
+    updateProjection();
+    if (!saveLocalChanges()) { Object.assign(state, previous); return; }
+    closeModal();
+    renderApp();
+    showToast('Training plan saved.');
   },
 
   saveProfileEdit() {
@@ -7258,6 +7748,10 @@ window.IronLog = {
     const start = Math.max(Date.now(), (state.s.at(-1)?.start || 0) + 1);
     const ids = getWorkoutExerciseIds(workout);
     state.a = { key: createLocalId('workout'), d: today, n: workout[0], start, exerciseIds: ids, sets: [] };
+    if (workout[2]) {
+      const { targets, minutes, activity } = workout[2];
+      state.a.planDay = { targets, minutes, activity };
+    }
     if (state.ov?.d === today && state.ov.r) state.a.routineId = state.ov.r;
     if (!saveLocalChanges({ deviceOnly: true })) { state.a = null; return; }
     triggerHaptic([100]);
@@ -7642,7 +8136,8 @@ window.IronLog = {
     if (type === 'warmup') set.type = 'warmup';
     const previousRest = state.a.rest;
     state.a.sets.push(set);
-    startRestTimer(state.restTimerDuration, updateRestDisplay, finishRestCountdown);
+    const rest = state.a.planDay?.targets[exId]?.rest ?? state.restTimerDuration;
+    startRestTimer(rest, updateRestDisplay, finishRestCountdown);
     state.a.rest = getRestTimerSnapshot();
     if (!saveLocalChanges({ deviceOnly: true })) {
       state.a.sets.pop();
@@ -7793,7 +8288,7 @@ window.IronLog = {
     const idx = pri.indexOf(muscle);
     if (idx < 0) {
       pri.push(muscle);
-      showToast(`${muscle} marked as priority focus (+1 set).`);
+      showToast(`${muscle} marked as a priority.`);
     } else {
       pri.splice(idx, 1);
       showToast(`${muscle} removed from priority.`);
@@ -7829,7 +8324,8 @@ window.IronLog = {
     const ex = getAllExercises()[exId];
     if (!ex) return;
     const state = getState();
-    const repRange = state.p?.g === 'f' ? '8–15' : '6–12';
+    const target = currentTab === 'today' ? getTodayWorkout()?.[2]?.targets[exId] : null;
+    const repRange = target ? `${target.min}–${target.max}` : (state.p?.g === 'f' ? '8–15' : '6–12');
 
     const content = `
       <h2>${escapeMarkup(ex.name)}</h2>

@@ -4,6 +4,12 @@ December 10–11, 2026
 
 The production site is [IronLog on GitHub Pages](https://salmandev2607.github.io/ironlog-app/). The repository is [SalmanDev2607/ironlog-app](https://github.com/SalmanDev2607/ironlog-app). The configured personal SSH key authenticated as `SalmanDev2607`.
 
+## Personalized workouts
+
+- Onboarding and Today give lifters a weekly plan based on goal, experience, chosen days, equipment, session length, priority muscles, and exercise exclusions. Existing profiles can opt in from Today. Built-in plans and saved routines stay available.
+- The generator fits working sets, rest, warm-up time, and any optional activity into the estimated session. Muscle gain can add lifting volume. Fat loss keeps strength work and offers optional activity where time allows. New loaded exercises start with an empty weight field. Active sessions keep their original workout targets. [ACSM resistance-training guidance](https://acsm.org/resistance-training-guidelines-update-2026/) · [CDC physical activity and weight](https://www.cdc.gov/healthy-weight-growth/physical-activity/)
+- Verified 51 automated tests, the browser suite in Chrome, Firefox, and WebKit, and the plan editor at 320 px with an automated accessibility scan. Tests covered equipment and exclusions, rest days, time estimates, goal-specific sets, backups and sync, and reloading an active workout after changing its plan.
+
 ## Training and storage upgrade
 
 - Create a reusable routine, reorder its exercises, or save a completed session as a routine. The Today view shows the matching set from the last session. You can log warm-ups, edit sets, add workout notes, and calculate barbell plates in kilograms or pounds.

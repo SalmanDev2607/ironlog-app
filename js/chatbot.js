@@ -5,9 +5,9 @@ import {
   DEFAULT_EXERCISES, 
   MUSCLE_GROUPS, 
   GOLDEN_RATIOS, 
-  getMuscleRecovery,
-  getScheduledWorkout
+  getMuscleRecovery
 } from './exercises.js';
+import { getTrainingSchedule } from './planner.js';
 
 import { 
   getState, 
@@ -69,15 +69,15 @@ Open the Progress tab to see the front and back recovery map.`
     title: '15 Workout Splits & Custom Daily Routines',
     category: 'splits',
     keywords: ['workout', 'routine', 'split', 'splits', 'ppl', 'push', 'pull', 'legs', 'upper', 'lower', 'arnold', 'full', 'body', 'schedule'],
-    content: `IronLog includes 15 workout templates. The default schedule is Push A on Monday, Pull A on Tuesday, Legs A on Wednesday, Push B on Thursday, Pull B on Friday, Legs B on Saturday, and rest on Sunday.
-Use Workout plan on the Today tab to select another template or rest. Use Skip or Add an exercise to adjust the movement list.`
+    content: `IronLog can plan workouts around your goal, experience, training days, equipment, available time, and exercises you want to leave out.
+Use Edit training plan on the Today tab to adjust those preferences. The fat-loss goal keeps resistance work and may set aside time for optional activity. Workout plan also offers built-in templates, saved routines, and a rest day.`
   },
   {
     id: 'exercise_library',
-    title: '82-Exercise Library & Muscle Group Targets',
+    title: 'Exercise Library & Muscle Group Targets',
     category: 'exercises',
     keywords: ['exercise', 'exercises', 'library', 'chest', 'back', 'lats', 'shoulders', 'biceps', 'triceps', 'quads', 'hamstrings', 'glutes', 'calves', 'abs', 'list'],
-    content: `IronLog comes with 82 pre-programmed hypertrophy movements across 11 muscle groups:
+    content: `IronLog includes 93 exercises across 11 muscle groups:
 • Chest: Flat Dumbbell Bench Press, Incline Barbell Press, Cable Chest Fly, Dips.
 • Back / Lats: Barbell Bent-Over Row, Lat Pulldown, Seated Cable Row, Pull-Ups.
 • Shoulders: Overhead Barbell Press, Dumbbell Lateral Raise, Cable Face Pull, Rear Delt Fly.
@@ -580,7 +580,7 @@ export function buildLiveUserContext() {
   const now = new Date();
   const dayAfterTomorrowDate = dateWithOffset(now, 2);
   const getPlan = date => {
-    const plan = getScheduledWorkout(state, date);
+    const plan = getTrainingSchedule(state, date);
     return [plan?.[0] || 'Rest Day', (plan?.[1] || []).map(id => DEFAULT_EXERCISES[id]?.name || id)];
   };
   const [todaySplitName, todayExercises] = getPlan(now);
@@ -803,13 +803,19 @@ export function resolveWorkoutScheduleQuery(query, date = new Date()) {
 
   const isToday = getTodayDate(target) === getTodayDate(date);
   const active = isToday ? state.a : null;
-  const workout = active?.exerciseIds ? [active.n || 'Workout', active.exerciseIds] : getScheduledWorkout(state, target);
+  const workout = active?.exerciseIds ? [active.n || 'Workout', active.exerciseIds, active.planDay] : getTrainingSchedule(state, target);
   if (!workout) return `**${label} is scheduled as a Rest Day.** You can choose a different workout on the Today tab.`;
-  const [name, planned] = workout;
-  const mods = state.x?.d === getTodayDate(target) ? state.x : null;
-  const exercises = [...new Set([...planned, ...(mods?.add || [])])].filter(id => !mods?.rm.includes(id));
-  return `**${label}'s Scheduled Routine: ${name}**\n\n${exercises.map(id =>
-    `• **${state.customExercises[id]?.name || DEFAULT_EXERCISES[id]?.name || id}**`).join('\n')}`;
+  const [name, planned, session] = workout;
+  const mods = state.x?.d === (active?.d || getTodayDate(target)) ? state.x : null;
+  const logged = new Set(active?.sets?.map(set => set.ex));
+  const exercises = [...new Set([...planned, ...(mods?.add || []), ...logged])].filter(id => !mods?.rm.includes(id) || logged.has(id));
+  const details = exercises.map(id => {
+    const prescription = session?.targets[id];
+    return `• **${state.customExercises[id]?.name || DEFAULT_EXERCISES[id]?.name || id}**${prescription
+      ? ` · ${prescription.sets} sets of ${prescription.min}–${prescription.max}` : ''}`;
+  });
+  if (session?.activity) details.push(`Optional activity · ${session.activity} minutes`);
+  return `**${label}'s Scheduled Routine: ${name}**\n\n${details.join('\n')}`;
 }
 
 /**

@@ -1,12 +1,14 @@
 // IronLog State Management & Persistence
 
 import { MEASUREMENT_KEYS, MUSCLE_GROUPS, MUSCLE_TO_MEASUREMENT, getMuscleScore, getLocalDate, getLatestMeasurements } from './exercises.js';
+import { normalizePlan, cleanPlanTargets } from './planner.js';
 
 const STORAGE_KEY = 'il';
 const ACCOUNT_KEY = 'il.local-account';
 
 export const DEFAULT_STATE = {
   p: null, // Profile: { g: 'm', a: 28, h: 178, w: 75, o: 'gain', l: 'i', pri: [] }
+  plan: null, // Personalized workout preferences
   w: [],   // Weight log: [{ d: '2026-10-24', w: 75.0 }]
   m: [],   // Body measurements: [{ d: '2026-10-24', v: { chest: 100, ... } }]
   s: [],   // Completed workouts: [{ d: '2026-10-24', n: 'Push A', start, end, sets: [] }]
@@ -33,7 +35,7 @@ let onSaveListener = null;
 let lastStoredJson = null;
 let storageError = null;
 
-export const SYNC_FIELDS = ['p', 'u', 'wu', 'theme', 'restTimerDuration', 'soundEnabled', 'hapticsEnabled', 'pr', 'c'];
+export const SYNC_FIELDS = ['p', 'plan', 'u', 'wu', 'theme', 'restTimerDuration', 'soundEnabled', 'hapticsEnabled', 'pr', 'c'];
 const DEVICE_FIELDS = ['a', 'ov', 'x'];
 
 export function getTodayDate(date = new Date()) {
@@ -69,6 +71,13 @@ function cleanWorkout(workout) {
   else delete clean.notes;
   if (Array.isArray(workout.exerciseIds)) clean.exerciseIds = cleanExerciseIds(workout.exerciseIds);
   else delete clean.exerciseIds;
+  if (workout.planDay && clean.exerciseIds) {
+    const targets = cleanPlanTargets(workout.planDay.targets);
+    const minutes = workout.planDay.minutes;
+    if (Object.keys(targets).length && Number.isInteger(minutes) && minutes >= 0 && minutes <= 75) {
+      clean.planDay = { targets, minutes, activity: workout.planDay.activity === 10 ? 10 : 0 };
+    } else delete clean.planDay;
+  } else delete clean.planDay;
   const rest = workout.rest;
   if (Number.isInteger(rest?.pausedSeconds) && rest.pausedSeconds > 0) clean.rest = { pausedSeconds: rest.pausedSeconds };
   else if (Number.isFinite(rest?.deadline) && rest.deadline > 0) clean.rest = { deadline: rest.deadline };
@@ -82,6 +91,7 @@ export function normalizeState(raw) {
   if (isRecord(raw.p) && positiveNumber(raw.p.h) && positiveNumber(raw.p.w)) {
     state.p = { ...raw.p, pri: Array.isArray(raw.p.pri) ? raw.p.pri.filter(m => MUSCLE_GROUPS.includes(m)) : [] };
   }
+  state.plan = normalizePlan(raw.plan);
   for (const key of ['w', 'm']) {
     if (!Array.isArray(raw[key])) continue;
     const entries = new Map();

@@ -224,6 +224,49 @@ window.supabase = {
     await workoutContext.close();
     console.log('PASS routines, set editing, records, calendar, dated weight entries, and partial measurements');
 
+    const personalContext = await browser.newContext(mobileContextOptions);
+    await personalContext.route('https://cdn.jsdelivr.net/**', route => route.abort());
+    const personal = await personalContext.newPage();
+    await personal.goto(app);
+    await personal.getByRole('button', { name: 'Continue on this device' }).click();
+    await personal.getByLabel('Primary Goal').selectOption('lose');
+    await personal.getByLabel('Equipment').selectOption('bodyweight');
+    await personal.getByLabel('Time per workout').selectOption('30');
+    const weekday = await personal.evaluate(() => new Date().getDay());
+    for (let value = 0; value < 7; value++) {
+      const input = personal.locator(`input[name="trainingDay"][value="${value}"]`);
+      if (await input.isChecked() !== (value === weekday)) await input.locator('..').click();
+    }
+    await personal.getByRole('button', { name: 'Go to Today' }).click();
+    await personal.getByRole('heading', { name: /Full body/ }).waitFor();
+    await personal.getByRole('heading', { name: 'Optional activity' }).waitFor();
+    await personal.getByRole('button', { name: 'Edit training plan' }).click();
+    const planDialog = personal.getByRole('dialog');
+    await planDialog.getByText('Exercises to leave out', { exact: true }).click();
+    await planDialog.getByRole('checkbox', { name: 'Bodyweight Squat', exact: true }).check();
+    await planDialog.getByRole('button', { name: 'Save training plan' }).click();
+    await personal.getByRole('heading', { name: 'Bodyweight Reverse Lunge' }).waitFor();
+    assert.equal(await personal.getByRole('heading', { name: 'Bodyweight Squat', exact: true }).count(), 0);
+    assert.equal(await personal.evaluate(() => document.documentElement.scrollWidth), 360);
+    await personal.getByRole('button', { name: 'Start workout' }).click();
+    assert.equal(await personal.locator('#w_reverse_lunge').inputValue(), '0');
+    await personal.locator('#r_reverse_lunge').press('Enter');
+    await personal.getByRole('button', { name: 'Settings', exact: true }).click();
+    await personal.getByRole('button', { name: 'Edit plan', exact: true }).click();
+    await planDialog.getByLabel('Equipment').selectOption('dumbbells');
+    await planDialog.getByLabel('Training goal').selectOption('gain');
+    await planDialog.getByRole('button', { name: 'Save training plan' }).click();
+    await personal.reload();
+    await personal.getByRole('heading', { name: 'Bodyweight Reverse Lunge' }).waitFor();
+    await personal.getByRole('heading', { name: 'Optional activity' }).waitFor();
+    await personal.getByRole('button', { name: 'Finish Workout' }).click();
+    await personal.getByRole('heading', { name: 'Goblet Squat' }).waitFor();
+    assert.equal(await personal.getByRole('heading', { name: 'Optional activity' }).count(), 0);
+    await personal.getByRole('button', { name: 'Start workout' }).click();
+    assert.equal(await personal.locator('#w_goblet').inputValue(), '');
+    await personalContext.close();
+    console.log('PASS goal-based workouts, equipment, scheduled days, exercise exclusions, and active plan preservation');
+
     const desktop = await browser.newContext({ viewport: { width: 1280, height: 900 } });
     await desktop.addInitScript({ content: fakeClient });
     await desktop.route('https://fonts.googleapis.com/**', route => route.abort());

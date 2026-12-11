@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ironlog-v2.7.0';
+const CACHE_NAME = 'ironlog-v2.8.0';
 const APP_URL = new URL('./', self.registration.scope);
 const SHELL_URL = new URL('index.html', APP_URL).href;
 const CORE_ASSETS = [
@@ -11,6 +11,7 @@ const CORE_ASSETS = [
   './js/chatbot.js',
   './js/state.js',
   './js/exercises.js',
+  './js/planner.js',
   './js/timer.js',
   './js/icons.js',
   './js/supabase.js',

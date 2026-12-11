@@ -20,7 +20,8 @@ Log workouts offline and optionally sign in to sync across devices. The app can 
   - **Self-Service Password Recovery**: Secure reset link flow with automatic token exchange and in-app password update dialog.
 
 ### 📚 Comprehensive Exercise Library & Routine Splits
-- **82 Categorized Exercises**: Covering 11 muscle groups (Chest, Back, Shoulders, Biceps, Triceps, Quads, Hamstrings, Glutes, Calves, Abs, Forearms) with visual target markers and execution tips.
+- **93 categorized exercises:** Gym, dumbbell, and bodyweight movements across 11 muscle groups.
+- **Personalized workout plans:** Choose your goal, experience, training days, equipment, session length, and exercises to leave out. Set priority muscles in the Body tab or pick a built-in or saved routine from Today.
 - **15 Pre-Built Training Splits**:
   - Push / Pull / Legs (PPL A & B variations)
   - Upper / Lower (Upper A/B, Lower A/B)
@@ -129,7 +130,7 @@ ironlog-app/
 ├── js/
 │   ├── app.js            # Main controller, router, auth modals & view renderers
 │   ├── state.js          # Persistent state, local storage & cloud save listeners
-│   ├── exercises.js      # 82-exercise database & 15 workout split routines
+│   ├── exercises.js      # exercise library and built-in routines
 │   ├── supabase.js       # Supabase client, auth handlers & recovery token parser
 │   ├── sync.js           # Offline-first sync engine & state merger
 │   ├── timer.js          # Audio chime synthesizer, haptics & rest timer
