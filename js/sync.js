@@ -1,5 +1,5 @@
 // IronLog offline-first cloud backup.
-import { ensureClient, getClient, supportsCloudAuth } from './supabase.js';
+import { ensureClient, getClient, hasSavedAuthSession, supportsCloudAuth } from './supabase.js';
 import {
   getState, getLocalAccount, normalizeState, mergeTrainingStates,
   replaceSyncedState, setOnSaveListener, switchLocalAccount
@@ -197,7 +197,7 @@ export function initSync(onUpdateCallback) {
   if (!supportsCloudAuth()) return;
   window.addEventListener('online', () => {
     if (currentUser) pullFromCloud();
-    else connectSync();
+    else if (hasSavedAuthSession()) connectSync();
   });
   window.addEventListener('offline', () => setSyncStatus(SYNC_STATUS.OFFLINE));
   document.addEventListener('visibilitychange', () => {

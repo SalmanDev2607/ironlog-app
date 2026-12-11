@@ -12,3 +12,5 @@
 !js/**/*.js
 !icons
 !icons/**
+!assets
+!assets/barbell-hero.jpg

@@ -1,5 +1,5 @@
-// IronLog RAG (Retrieval-Augmented Generation) AI Chatbot & Semantic Similarity Cache
-// Offline-first, strictly scoped to IronLog and hypertrophy gym training.
+// Racknote RAG (Retrieval-Augmented Generation) AI Chatbot & Semantic Similarity Cache
+// Offline-first, strictly scoped to Racknote and hypertrophy gym training.
 
 import { 
   DEFAULT_EXERCISES, 
@@ -39,8 +39,8 @@ export const IRONLOG_RAG_CORPUS = [
     category: 'training',
     keywords: ['progressive', 'overload', 'progression', 'suggest', 'weight', 'increase', 'reps', 'sets', 'algorithm'],
     content: `Use double progression by adding reps at your current weight, then increasing the load once your sets reliably reach the top of the rep range with good form.
-• IronLog pre-fills the last logged weight for an exercise. Adjust it when you’re ready to progress.
-• If you haven’t logged the exercise before, IronLog estimates a starting weight using your bodyweight and the exercise’s multiplier.
+• Racknote pre-fills the last logged weight for an exercise. Adjust it when you’re ready to progress.
+• If you haven’t logged the exercise before, Racknote estimates a starting weight using your bodyweight and the exercise’s multiplier.
 • The Today tab shows target sets and a rep range. You can record additional sets when needed.`
   },
   {
@@ -58,7 +58,7 @@ export const IRONLOG_RAG_CORPUS = [
     title: 'Muscle Recovery Tracking & Fatigue Modeling',
     category: 'recovery',
     keywords: ['recovery', 'muscle', 'soreness', 'fatigue', 'score', 'status', 'ready', 'hours', 'body', 'map'],
-    content: `IronLog estimates muscle recovery from the elapsed time since your last workout with at least three sets that primarily trained that muscle.
+    content: `Racknote estimates muscle recovery from the elapsed time since your last workout with at least three sets that primarily trained that muscle.
 • Recovering: Less than 36 hours.
 • Almost ready: 36 to under 56 hours.
 • Ready: 56 hours or more, or no qualifying workout in your history.
@@ -66,10 +66,10 @@ Open the Progress tab to see the front and back recovery map.`
   },
   {
     id: 'workout_splits',
-    title: 'IronLog Plans & Custom Routines',
+    title: 'Racknote Plans & Custom Routines',
     category: 'splits',
     keywords: ['workout', 'routine', 'split', 'splits', 'ppl', 'push', 'pull', 'legs', 'upper', 'lower', 'arnold', 'full', 'body', 'schedule'],
-    content: `IronLog can plan workouts around your goal, experience, training days, equipment, available time, and exercises you want to leave out.
+    content: `Racknote can plan workouts around your goal, experience, training days, equipment, available time, and exercises you want to leave out.
 Open Browse training plans on Today to preview the recommended week and choose Use this plan when you are ready. The fat-loss goal keeps resistance work and may set aside time for optional activity. To follow your own plan, choose Use my own plan and open My routines to build routines or set a repeatable weekly schedule. You can also pick a built-in template for today.`
   },
   {
@@ -77,7 +77,7 @@ Open Browse training plans on Today to preview the recommended week and choose U
     title: 'Exercise Library & Muscle Group Targets',
     category: 'exercises',
     keywords: ['exercise', 'exercises', 'library', 'chest', 'back', 'lats', 'shoulders', 'biceps', 'triceps', 'quads', 'hamstrings', 'glutes', 'calves', 'abs', 'list'],
-    content: `IronLog includes 93 exercises across 11 muscle groups:
+    content: `Racknote includes 93 exercises across 11 muscle groups:
 • Chest: Flat Dumbbell Bench Press, Incline Barbell Press, Cable Chest Fly, Dips.
 • Back / Lats: Barbell Bent-Over Row, Lat Pulldown, Seated Cable Row, Pull-Ups.
 • Shoulders: Overhead Barbell Press, Dumbbell Lateral Raise, Cable Face Pull, Rear Delt Fly.
@@ -91,7 +91,7 @@ Users can create unlimited custom exercises via the Exercises tab.`
     title: 'Active Workout Logging & Check-In Protocol',
     category: 'logging',
     keywords: ['log', 'logging', 'active', 'session', 'start', 'finish', 'checkin', 'check-in', 'set', 'sets', 'reps', 'weight', 'track'],
-    content: `How to log training in IronLog:
+    content: `How to log training in Racknote:
 1. Open Today and choose Start workout.
 2. Enter the weight and reps. For bodyweight exercises with no extra load, enter 0.
 3. Choose Log set to save the set and start resting. Pause, adjust, or dismiss the timer as needed.
@@ -102,9 +102,9 @@ Users can create unlimited custom exercises via the Exercises tab.`
     title: 'Rest Timer, Web Audio Harmonic Chime & Mobile Haptics',
     category: 'timer',
     keywords: ['timer', 'rest', 'chime', 'sound', 'bell', 'audio', 'vibrate', 'vibration', 'haptics', 'pause', 'adjust'],
-    content: `IronLog includes an integrated rest timer:
+    content: `Racknote includes an integrated rest timer:
 • Choose Log set to start the timer.
-• Web Audio Synthesis: Rather than streaming MP3s, IronLog synthesizes a resonant harmonic chime directly via the browser's Web Audio API. Works 100% offline.
+• Web Audio Synthesis: Rather than streaming MP3s, Racknote synthesizes a resonant harmonic chime directly via the browser's Web Audio API. Works 100% offline.
 • Tactile Haptics: Triggers a double-pulse vibration on supported mobile devices when rest expires.
 • Floating Rest Bar: Provides −15s and +30s buttons, pause, and dismiss.
 • Duration: Default is 90 seconds, customizable in Settings.`
@@ -114,7 +114,7 @@ Users can create unlimited custom exercises via the Exercises tab.`
     title: 'Offline-First Architecture & Supabase Cloud Sync',
     category: 'sync',
     keywords: ['offline', 'cloud', 'sync', 'supabase', 'backup', 'guest', 'account', 'login', 'signup', 'merge', 'storage'],
-    content: `IronLog saves training on your device while you work:
+    content: `Racknote saves training on your device while you work:
 • An account is optional for logging workouts, measurements, and weight.
 • When signed in, changes are backed up to Supabase in the background as connectivity allows.
 • You can download a JSON backup from Settings at any time.`
@@ -124,7 +124,7 @@ Users can create unlimited custom exercises via the Exercises tab.`
     title: 'Units, Themes & Data Export / Import',
     category: 'settings',
     keywords: ['unit', 'units', 'kg', 'lbs', 'cm', 'inches', 'theme', 'dark', 'light', 'export', 'import', 'csv', 'json', 'backup', 'settings'],
-    content: `IronLog settings and data control:
+    content: `Racknote settings and data control:
 • Units: Switch between Kilograms (kg) and Pounds (lbs), and Centimeters (cm) and Inches (in) in Settings.
 • Themes: Dark Theme, Light Theme, and System Automatic.
 • Data Portability: Export full JSON backups, import JSON backups, or export a CSV spreadsheet of completed workouts.`
@@ -141,7 +141,7 @@ const STOP_WORDS = new Set([
   'then', 'there', 'these', 'they', 'this', 'to', 'us', 'was', 'we', 'were',
   'what', 'whats', 'when', 'where', 'which', 'who', 'why', 'will', 'with', 'would',
   'you', 'your',
-  'app', 'ironlog', 'explain', 'describe', 'show', 'work', 'works', 'working',
+  'app', 'racknote', 'ironlog', 'explain', 'describe', 'show', 'work', 'works', 'working',
   'mean', 'means', 'guide', 'info', 'information', 'details', 'know'
 ]);
 
@@ -343,7 +343,7 @@ export function isQueryInScope(query) {
   // 1. Check explicit off-topic triggers
   for (const trigger of OFF_TOPIC_TRIGGERS) {
     if (norm.includes(trigger)) {
-      const anchors = ['workout', 'hypertrophy', 'exercise', 'lifting', 'muscle', 'sets', 'reps', 'ironlog', 'rag'];
+      const anchors = ['workout', 'hypertrophy', 'exercise', 'lifting', 'muscle', 'sets', 'reps', 'racknote', 'ironlog', 'rag'];
       if (!anchors.some(a => norm.includes(a))) {
         return false;
       }
@@ -620,14 +620,14 @@ export function buildRagPrompt(query, retrievedChunks, userContext) {
   const contextText = retrievedChunks.map((c, i) => `[DOCUMENT ${i + 1}: ${c.title}]\n${c.content}`).join('\n\n');
 
   return {
-    systemPrompt: `You are the IronLog AI Coach, an expert fitness, hypertrophy, and bodybuilding coach integrated directly into the IronLog app.
+    systemPrompt: `You are the Racknote AI Coach, an expert fitness, hypertrophy, and bodybuilding coach integrated directly into the Racknote app.
 
 STRICT INSTRUCTIONS:
-1. ONLY answer questions related to IronLog, workouts, gym exercises, progressive overload, recovery, and aesthetic proportions.
-2. Ground your answers firmly in the PROVIDED IRONLOG RETRIEVED CONTEXT and LIVE USER STATE. Do not invent app features that are not in the context.
-3. If the user asks something unrelated to IronLog or gym training, politely decline and steer them back to training.
+1. ONLY answer questions related to Racknote, workouts, gym exercises, progressive overload, recovery, and aesthetic proportions.
+2. Ground your answers firmly in the PROVIDED RACKNOTE RETRIEVED CONTEXT and LIVE USER STATE. Do not invent app features that are not in the context.
+3. If the user asks something unrelated to Racknote or gym training, politely decline and steer them back to training.
 4. Keep responses crisp, actionable, inspiring, and formatted in clean GitHub-style Markdown.`,
-    userPrompt: `RETRIEVED IRONLOG KNOWLEDGE BASE CONTEXT:
+    userPrompt: `RETRIEVED RACKNOTE KNOWLEDGE BASE CONTEXT:
 ${contextText}
 
 ${userContext}
@@ -837,13 +837,13 @@ export function generateLocalRagResponse(query, retrievedChunks) {
   // Greetings, identity, and capabilities
   const greetings = ['who are you', 'who r u', 'what can you do', 'hi', 'hello', 'hey', 'help', 'what are you', 'introduce yourself'];
   if (greetings.some(g => norm === g || norm.startsWith(g + ' ') || norm.endsWith(' ' + g))) {
-    return `👋 **I am the IronLog AI Coach!**
+    return `👋 **I am the Racknote AI Coach!**
 
-I am your dedicated hypertrophy and workout training companion, grounded directly in the IronLog app and your personal training data.
+I am your dedicated hypertrophy and workout training companion, grounded directly in the Racknote app and your personal training data.
 
 Here is what I can help you with:
 • **Today's Workout**: Check your scheduled split (Push/Pull/Legs, Upper/Lower, Full Body), exercises, target sets, and reps.
-• **Progressive Overload**: Learn how IronLog calculates your next weight suggestions (+2.5 kg for compounds, +1 kg for isolations).
+• **Progressive Overload**: Learn how Racknote calculates your next weight suggestions (+2.5 kg for compounds, +1 kg for isolations).
 • **Golden-Era Proportions**: Explore height-based circumference targets in the Body tab.
 • **Muscle Recovery**: See time-based recovery estimates across 11 muscle groups.
 • **Rest Timer & Audio**: Web Audio harmonic chime synthesis and mobile haptic vibration.
@@ -1019,9 +1019,9 @@ export function clearChatHistory() {
 }
 
 export function getOutOfScopeResponse() {
-  return `⚠️ **I can only answer questions related to IronLog and your gym training.**
+  return `⚠️ **I can only answer questions related to Racknote and your gym training.**
 
-I am your dedicated **IronLog RAG AI Coach**, strictly specialized in:
+I am your dedicated **Racknote RAG AI Coach**, strictly specialized in:
 • Today's workout splits, sets, and reps
 • Progressive overload and weight progression
 • Golden-Era aesthetic proportions and measurements
@@ -1029,7 +1029,7 @@ I am your dedicated **IronLog RAG AI Coach**, strictly specialized in:
 • Rest timer, audio chimes, and haptics
 • Supabase cloud sync, offline storage, and app features
 
-*Please ask a question about IronLog or your training!*`;
+*Please ask a question about Racknote or your training!*`;
 }
 
 // -------------------------------------------------------------
@@ -1040,7 +1040,7 @@ export async function askChatbot(query) {
   const trimmed = (query || '').trim();
   if (!trimmed) {
     return {
-      response: 'Please enter a question about IronLog or your workout.',
+      response: 'Please enter a question about Racknote or your workout.',
       cached: false,
       hits: 0,
       inScope: true,
@@ -1079,9 +1079,9 @@ export async function askChatbot(query) {
   const greetings = ['who are you', 'who r u', 'what can you do', 'hi', 'hello', 'hey', 'help', 'what are you', 'introduce yourself'];
   if (greetings.some(g => normQ === g || normQ.startsWith(g + ' ') || normQ.endsWith(' ' + g))) {
     return {
-      response: `👋 **I am the IronLog AI Coach!**
+      response: `👋 **I am the Racknote AI Coach!**
 
-I am your dedicated hypertrophy and workout training companion, grounded directly in the IronLog app and your personal training data.
+I am your dedicated hypertrophy and workout training companion, grounded directly in the Racknote app and your personal training data.
 
 Here is what I can help you with:
 • **Today's Workout**: Check your scheduled split (Push/Pull/Legs, Upper/Lower, Full Body), exercises, target sets, and reps.
@@ -1165,20 +1165,28 @@ Ask me anything about your training, or tap one of the suggestion chips!`,
 
 let isChatOpen = false;
 
+let chatReturnFocus;
+
 export function toggleChat(forceState = null) {
   isChatOpen = forceState !== null ? forceState : !isChatOpen;
   const drawer = document.getElementById('chat-drawer');
   const fab = document.getElementById('chat-fab');
 
   if (!drawer) return;
+  const wasFocusedInside = drawer.contains(document.activeElement);
+  fab?.setAttribute('aria-expanded', String(isChatOpen));
+  if (!isChatOpen && wasFocusedInside && chatReturnFocus?.isConnected) chatReturnFocus.focus();
+  drawer.inert = !isChatOpen;
+  drawer.setAttribute('aria-hidden', String(!isChatOpen));
 
   if (isChatOpen) {
+    if (!wasFocusedInside) chatReturnFocus = document.activeElement;
     drawer.classList.add('open');
     if (fab) fab.classList.add('active');
     renderMessagesList();
     setTimeout(() => {
       const input = document.getElementById('chat-input-field');
-      if (input) input.focus();
+      if (isChatOpen && input) input.focus();
     }, 150);
   } else {
     drawer.classList.remove('open');
@@ -1192,7 +1200,6 @@ export function refreshChatForAccount() {
   pendingAnswer = null;
   toggleChat(false);
   renderMessagesList();
-  updateCacheBadge();
 }
 
 export async function sendChatMessage(customText = null) {
@@ -1236,7 +1243,6 @@ export async function sendChatMessage(customText = null) {
   saveChatHistory(history);
   renderMessagesList();
   scrollChatToBottom();
-  updateCacheBadge();
 }
 
 function renderMessagesList() {
@@ -1246,25 +1252,18 @@ function renderMessagesList() {
   const history = getChatHistory();
   if (history.length === 0) {
     const aiConfig = getAiConfig();
-    const modelBadge = aiConfig.apiKey 
-      ? `<span class="chat-guard-pill" style="background:rgba(16,185,129,0.15);color:#10b981">AI Cloud: ${escapeHtml(aiConfig.provider)} (${escapeHtml(aiConfig.model || 'active')})</span>`
-      : `<span class="chat-guard-pill" style="background:rgba(228,83,26,0.15);color:var(--ac)">RAG Engine: Local Offline</span>`;
+    const mode = aiConfig.apiKey ? `Connected to ${escapeHtml(aiConfig.provider)}` : 'Works offline';
 
     container.innerHTML = `
       <div class="chat-welcome">
-        <div class="chat-welcome-icon">${ICONS.bot || '🤖'}</div>
-        <h3>Training assistant</h3>
-        <div style="margin-bottom:8px">${modelBadge}</div>
+        <div class="mu-sm">${mode}</div>
         <p class="mu-sm">Ask about your workout plan, exercise form, or training progress.</p>
         
-        <div class="chat-suggestions-title">Quick Inquiries:</div>
         <div class="chat-suggestions-grid">
-          <button class="chat-chip" onclick="IronLogChat.askQuick('What is my workout today?')">🏋️ Today's Workout</button>
-          <button class="chat-chip" onclick="IronLogChat.askQuick('How does progressive overload work?')">📈 Progressive Overload</button>
-          <button class="chat-chip" onclick="IronLogChat.askQuick('Explain Golden Era aesthetic ratios')">🏛️ Golden Ratios</button>
-          <button class="chat-chip" onclick="IronLogChat.askQuick('How does muscle recovery tracking work?')">🔋 Muscle Recovery</button>
-          <button class="chat-chip" onclick="IronLogChat.askQuick('What are the best chest exercises?')">💪 Chest Exercises</button>
-          <button class="chat-chip" onclick="IronLogChat.askQuick('How does cloud sync work?')">☁️ Cloud Sync & Offline</button>
+          <button class="chat-chip" onclick="IronLogChat.askQuick('What is my workout today?')">Today’s workout</button>
+          <button class="chat-chip" onclick="IronLogChat.askQuick('How does progressive overload work?')">Progressive overload</button>
+          <button class="chat-chip" onclick="IronLogChat.askQuick('How does muscle recovery tracking work?')">Muscle recovery</button>
+          <button class="chat-chip" onclick="IronLogChat.askQuick('How does cloud sync work?')">Cloud backup</button>
         </div>
       </div>
     `;
@@ -1338,15 +1337,6 @@ function scrollChatToBottom() {
   }
 }
 
-function updateCacheBadge() {
-  const badge = document.getElementById('chat-cache-badge');
-  if (badge) {
-    const stats = getChatCacheStats();
-    badge.textContent = `⚡ ${stats.totalEntries} Cached`;
-    badge.title = `${stats.totalEntries} queries cached (${stats.totalHits} total hits)`;
-  }
-}
-
 function escapeHtml(str) {
   if (!str) return '';
   return str
@@ -1414,8 +1404,9 @@ export function mountChatWidget() {
   const fab = document.createElement('button');
   fab.id = 'chat-fab';
   fab.className = 'chat-fab';
-  fab.setAttribute('title', 'IronLog AI Coach (RAG & Similarity Cache)');
-  fab.setAttribute('aria-label', 'Open IronLog AI Coach Chat');
+  fab.setAttribute('aria-label', 'Open training assistant');
+  fab.setAttribute('aria-controls', 'chat-drawer');
+  fab.setAttribute('aria-expanded', 'false');
   fab.innerHTML = `
     <span class="chat-fab-icon">${ICONS.bot || ICONS.chat || '🤖'}</span>
   `;
@@ -1424,32 +1415,27 @@ export function mountChatWidget() {
   const drawer = document.createElement('div');
   drawer.id = 'chat-drawer';
   drawer.className = 'chat-drawer';
+  drawer.inert = true;
+  drawer.setAttribute('aria-hidden', 'true');
+  drawer.setAttribute('role', 'region');
+  drawer.setAttribute('aria-label', 'Training assistant');
+  drawer.addEventListener('keydown', event => {
+    if (event.key === 'Escape') toggleChat(false);
+  });
   drawer.innerHTML = `
     <div class="chat-header">
       <div class="chat-header-title">
         <span class="chat-avatar-icon">${ICONS.bot || '🤖'}</span>
-        <div>
-          <div style="font-weight:700;display:flex;align-items:center;gap:6px">
-            IronLog AI Coach
-            <span class="chat-guard-pill">RAG App Only</span>
-          </div>
-          <div class="mu-sm" style="font-size:11px">Grounded in IronLog & Hypertrophy</div>
-        </div>
+        <h2>Training assistant</h2>
       </div>
       <div class="chat-header-actions">
-        <span 
-          id="chat-cache-badge" 
-          class="chat-cache-pill" 
-          title="Click to clear cached answers" 
-          onclick="IronLogChat.clearCache()"
-        >⚡ 0 Cached</span>
-        <button class="icon-btn sm" onclick="IronLogChat.openSettings()" title="AI & RAG Model Settings">
+        <button class="icon-btn sm" onclick="IronLogChat.openSettings()" aria-label="Assistant settings">
           ${ICONS.settings || '⚙️'}
         </button>
-        <button class="icon-btn sm" onclick="IronLogChat.clearChat()" title="Clear Chat History">
+        <button class="icon-btn sm" onclick="IronLogChat.clearChat()" aria-label="Clear chat history">
           ${ICONS.trash || '🗑️'}
         </button>
-        <button class="icon-btn sm" onclick="IronLogChat.toggle()" title="Close Assistant">
+        <button class="icon-btn sm" onclick="IronLogChat.toggle()" aria-label="Close assistant">
           ${ICONS.close || '✕'}
         </button>
       </div>
@@ -1462,23 +1448,20 @@ export function mountChatWidget() {
         <input 
           id="chat-input-field" 
           type="text" 
-          placeholder="Ask AI Coach about workouts, overload, recovery..." 
+          aria-label="Ask about training"
+          placeholder="Ask about training"
           autocomplete="off"
         >
-        <button type="submit" class="chat-send-btn" title="Send Question">
+        <button type="submit" class="chat-send-btn" aria-label="Send question">
           ${ICONS.send || '➤'}
         </button>
       </form>
-      <div class="chat-footer-note">
-        Strictly answers IronLog & gym questions • RAG Grounded • Cached for instant speed
-      </div>
     </div>
   `;
 
   document.body.appendChild(fab);
   document.body.appendChild(drawer);
 
-  updateCacheBadge();
 }
 
 // Global UI bindings
@@ -1525,7 +1508,6 @@ if (typeof window !== 'undefined') {
     },
     clearCache: () => {
       clearChatCache();
-      updateCacheBadge();
       if (window.IronLog && window.IronLog.showToast) {
         window.IronLog.showToast('Assistant cache cleared (0 questions cached).');
       }

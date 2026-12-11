@@ -1,4 +1,4 @@
-const CACHE_NAME = 'ironlog-v2.9.2';
+const CACHE_NAME = 'ironlog-v3.0.0';
 const APP_URL = new URL('./', self.registration.scope);
 const SHELL_URL = new URL('index.html', APP_URL).href;
 const CORE_ASSETS = [
@@ -16,7 +16,10 @@ const CORE_ASSETS = [
   './js/icons.js',
   './js/supabase.js',
   './js/sync.js',
-  './icons/icon.svg'
+  './icons/icon.svg',
+  './icons/racknote-192.png',
+  './icons/racknote-512.png',
+  './assets/barbell-hero.jpg'
 ];
 const CACHEABLE_CDNS = ['https://cdn.jsdelivr.net', 'https://fonts.googleapis.com', 'https://fonts.gstatic.com'];
 

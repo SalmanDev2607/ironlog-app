@@ -6,7 +6,7 @@ const path = require('node:path');
 const PUBLIC_DIR = __dirname;
 const PUBLIC_FILES = new Set([
   '/index.html', '/privacy.html', '/standalone.html', '/manifest.webmanifest',
-  '/sw.js', '/README.md', '/IRONLOG-REPAIR.md'
+  '/sw.js', '/README.md', '/IRONLOG-REPAIR.md', '/assets/barbell-hero.jpg'
 ]);
 const PUBLIC_ASSET = /^\/(?:css\/[\w-]+\.css|js\/[\w-]+\.js|icons\/[\w-]+\.(?:svg|png|ico))$/i;
 const MIME_TYPES = {
@@ -17,6 +17,7 @@ const MIME_TYPES = {
   '.webmanifest': 'application/manifest+json; charset=utf-8',
   '.svg': 'image/svg+xml',
   '.png': 'image/png',
+  '.jpg': 'image/jpeg',
   '.ico': 'image/x-icon'
 };
 
@@ -90,7 +91,7 @@ function startServer(port, host = '0.0.0.0') {
       process.exitCode = 1;
     }
   });
-  server.listen(port, host, () => console.log(`IronLog is running at http://localhost:${port}/`));
+  server.listen(port, host, () => console.log(`Racknote is running at http://localhost:${port}/`));
 }
 
 if (require.main === module) {

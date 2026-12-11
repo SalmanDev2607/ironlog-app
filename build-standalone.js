@@ -1,4 +1,4 @@
-// Build script to bundle IronLog into a single self-contained HTML file
+// Build script to bundle Racknote into a single self-contained HTML file
 // for zero-dependency offline usage (double-clickable via file://)
 
 const fs = require('fs');
@@ -30,6 +30,7 @@ const syncJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'sync.js'),
 const appJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'app.js'), 'utf8'));
 
 const iconDataUri = `data:image/svg+xml;base64,${Buffer.from(iconContent).toString('base64')}`;
+const heroDataUri = `data:image/jpeg;base64,${fs.readFileSync(path.join(rootDir, 'assets', 'barbell-hero.jpg')).toString('base64')}`;
 
 const vm = require('node:vm');
 const standaloneHtml = `<!DOCTYPE html>
@@ -37,15 +38,15 @@ const standaloneHtml = `<!DOCTYPE html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>IronLog – Gym & Hypertrophy Tracker</title>
+  <title>Racknote — Strength Training Log</title>
   
-  <meta name="description" content="Adaptive Push-Pull-Legs gym tracker with golden-era proportion targets, muscle recovery tracking, and smart progressive overload.">
-  <meta name="theme-color" content="#12151a" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f4f6f3" media="(prefers-color-scheme: light)">
+  <meta name="description" content="Plan workouts, log sets, and track your strength progress offline.">
+  <meta name="theme-color" content="#171a18" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f2f0e7" media="(prefers-color-scheme: light)">
   
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="IronLog">
+  <meta name="apple-mobile-web-app-title" content="Racknote">
   
   <link rel="icon" type="image/svg+xml" href="${iconDataUri}">
   <link rel="apple-touch-icon" href="${iconDataUri}">
@@ -95,5 +96,6 @@ ${appJs}
 
 const script = standaloneHtml.match(/<script>\s*([\s\S]*?)<\/script>/)[1];
 new vm.Script(script, { filename: 'standalone.html' });
-fs.writeFileSync(path.join(rootDir, 'standalone.html'), standaloneHtml.replaceAll('./icons/icon.svg', iconDataUri));
-console.log('Successfully generated standalone.html (size: ' + Math.round(standaloneHtml.length / 1024) + ' KB)');
+const bundled = standaloneHtml.replaceAll('./icons/icon.svg', iconDataUri).replaceAll('./assets/barbell-hero.jpg', heroDataUri);
+fs.writeFileSync(path.join(rootDir, 'standalone.html'), bundled);
+console.log('Successfully generated standalone.html (size: ' + Math.round(Buffer.byteLength(bundled) / 1024) + ' KB)');

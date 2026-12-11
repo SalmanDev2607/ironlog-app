@@ -76,6 +76,17 @@ test('a clean URL leaves the client alone', async () => {
   assert.deepEqual(calls, []);
 });
 
+test('recognizes a declined Google sign-in and clears its callback', async () => {
+  const { handleRecoveryRedirect } = await auth;
+  window.location = new URL('?tab=today#error=access_denied&error_description=User+denied+access', base);
+  assert.deepEqual(await handleRecoveryRedirect(), {
+    isRecovery: false,
+    error: 'Sign-in was declined. Try Google again or sign in with email.'
+  });
+  assert.equal(window.location.href, base + '?tab=today');
+  assert.deepEqual(calls, []);
+});
+
 test('Supabase session errors and missing sessions do not open the password form', async () => {
   const { handleRecoveryRedirect } = await auth;
   const loc = new URL('#access_token=access&refresh_token=refresh&type=recovery', base);

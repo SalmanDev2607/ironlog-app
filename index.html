@@ -3,22 +3,22 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>IronLog – Gym & Hypertrophy Tracker</title>
+  <title>Racknote — Strength Training Log</title>
   
   <!-- SEO & Social Meta -->
-  <meta name="description" content="Adaptive Push-Pull-Legs gym tracker with golden-era proportion targets, muscle recovery tracking, and smart progressive overload.">
+  <meta name="description" content="Plan your workouts, log every set, and follow your strength progress with Racknote. Train offline or back up your log across devices.">
   <meta name="google-site-verification" content="xJnaRaU2-rL98kyHzW-8CfWQLuPv3TU4hJJShcQjakM" />
-  <meta name="theme-color" content="#12151a" media="(prefers-color-scheme: dark)">
-  <meta name="theme-color" content="#f4f6f3" media="(prefers-color-scheme: light)">
+  <meta name="theme-color" content="#171a18" media="(prefers-color-scheme: dark)">
+  <meta name="theme-color" content="#f2f0e7" media="(prefers-color-scheme: light)">
   
   <!-- Apple iOS Mobile Web App -->
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="IronLog">
+  <meta name="apple-mobile-web-app-title" content="Racknote">
   
   <!-- Icons & Manifest -->
   <link rel="icon" type="image/svg+xml" href="./icons/icon.svg">
-  <link rel="apple-touch-icon" href="./icons/icon.svg">
+  <link rel="apple-touch-icon" href="./icons/racknote-192.png">
   <link rel="manifest" href="./manifest.webmanifest">
   
   <!-- Typography Fonts -->
@@ -30,25 +30,12 @@
   <link rel="stylesheet" href="./css/styles.css">
 </head>
 <body>
-  <!-- Static content visible to search engines & Google verification bots before JS loads.
-       This section is hidden by CSS once the app mounts. -->
-  <div id="static-landing" style="font-family:system-ui,sans-serif;max-width:600px;margin:3rem auto;padding:2rem;text-align:center;color:#e0e0e0;background:#1a1a2e;border-radius:16px;">
-    <h1 style="font-size:2.5rem;font-weight:900;color:#fff;margin-bottom:0.5rem;">🏋️ IronLog</h1>
-    <p style="font-size:1.1rem;color:#aaa;margin-bottom:1.5rem;">Gym &amp; Hypertrophy Tracker</p>
-    <p style="color:#ccc;line-height:1.7;margin-bottom:1rem;">
-      IronLog is a free Progressive Web App (PWA) for tracking gym workouts, monitoring hypertrophy progress,
-      and following structured training routines like Push-Pull-Legs, Upper/Lower, and Full Body splits.
-      Log sets, reps, and weights — with offline support and optional cloud sync across devices.
-    </p>
-    <p style="color:#ccc;line-height:1.7;margin-bottom:2rem;">
-      Features include personalized workout plans, 93 exercises across 11 muscle groups, 15 pre-built workout routines,
-      muscle recovery tracking, golden-era proportion targets, and smart progressive overload suggestions.
-      No subscription required. Sign in with Google or email to sync across devices.
-    </p>
-    <a href="./privacy.html" style="color:#e74c3c;text-decoration:underline;font-weight:600;">Privacy Policy</a>
-    &nbsp;·&nbsp;
-    <span style="color:#888;font-size:0.9rem;">Free &amp; Open Source</span>
-  </div>
+  <section id="static-landing" class="c">
+    <div class="welcome-brand"><img src="./icons/icon.svg" alt="" width="38" height="38"><h1>Racknote</h1></div>
+    <p>Plan workouts, log sets, and track strength progress. Use Racknote offline or sign in to back up your training across devices.</p>
+    <p><a class="welcome-privacy" href="./privacy.html">Privacy policy</a></p>
+    <noscript><p>Enable JavaScript to open your workout log.</p></noscript>
+  </section>
 
   <!-- App Mount Root -->
   <main id="app"></main>

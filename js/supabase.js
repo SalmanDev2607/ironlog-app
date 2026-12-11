@@ -62,6 +62,14 @@ function authStorageKey(config = getSupabaseConfig()) {
   return `sb-${project}-auth-token`;
 }
 
+export function hasSavedAuthSession() {
+  try {
+    return Boolean(localStorage.getItem(authStorageKey()));
+  } catch {
+    return false;
+  }
+}
+
 export function getClient() {
   if (supabaseClient || !supportsCloudAuth()) return supabaseClient;
   const sdk = window.supabase;
@@ -231,8 +239,13 @@ export async function handleRecoveryRedirect(customLocation) {
   const refreshToken = hash.get('refresh_token');
   const code = url.searchParams.get('code');
   const errorDescription = hash.get('error_description') || url.searchParams.get('error_description');
-  const callbackError = errorDescription || hash.get('error') || url.searchParams.get('error');
+  const error = hash.get('error') || url.searchParams.get('error');
   const awaitingReset = localStorage.getItem(RESET_REQUEST_KEY) === 'true';
+  const declined = error === 'access_denied' && !awaitingReset && type !== 'recovery' &&
+    (!errorDescription || /cancel|declin|user denied/i.test(errorDescription));
+  const callbackError = declined
+    ? 'Sign-in was declined. Try Google again or sign in with email.'
+    : errorDescription || error;
   const isRecovery = type === 'recovery' || (!type && awaitingReset && Boolean(code));
   if (!isRecovery && !accessToken && !code && !callbackError) return { isRecovery: false, error: null };
 

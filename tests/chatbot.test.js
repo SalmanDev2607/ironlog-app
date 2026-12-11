@@ -1,4 +1,4 @@
-// Unit Tests for IronLog Chatbot & Smart Similarity Cache
+// Unit Tests for Racknote Chatbot & Smart Similarity Cache
 
 const assert = require('assert');
 
@@ -25,7 +25,7 @@ global.localStorage = new MockStorage();
 global.sessionStorage = new MockStorage();
 
 async function runTests() {
-  console.log('🤖 Starting IronLog Chatbot & Similarity Cache Test Suite...\n');
+  console.log('🤖 Starting Racknote Chatbot & Similarity Cache Test Suite...\n');
   let passed = 0;
   let failed = 0;
 
@@ -115,7 +115,7 @@ async function runTests() {
     }
   });
 
-  test('isQueryInScope rejects queries unrelated to IronLog / gym training', () => {
+  test('isQueryInScope rejects queries unrelated to Racknote / gym training', () => {
     const offTopicQuestions = [
       'What is the capital of France?',
       'Who is the president of the United States?',
@@ -137,7 +137,7 @@ async function runTests() {
     const res = await chatbot.askChatbot('What is the capital of France?');
     assert.strictEqual(res.inScope, false);
     assert.match(res.response, /strictly/i);
-    assert.match(res.response, /IronLog/);
+    assert.match(res.response, /Racknote/);
   });
 
   // 6. Caching: Exact Question Cache Hit
@@ -200,8 +200,8 @@ async function runTests() {
     const userContext = chatbot.buildLiveUserContext();
     const ragPrompt = chatbot.buildRagPrompt('How does progressive overload work?', chunks, userContext);
 
-    assert.ok(ragPrompt.systemPrompt.includes('IronLog AI Coach'));
-    assert.ok(ragPrompt.userPrompt.includes('RETRIEVED IRONLOG KNOWLEDGE BASE CONTEXT'));
+    assert.ok(ragPrompt.systemPrompt.includes('Racknote AI Coach'));
+    assert.ok(ragPrompt.userPrompt.includes('RETRIEVED RACKNOTE KNOWLEDGE BASE CONTEXT'));
     assert.ok(ragPrompt.userPrompt.includes('LIVE USER APPLICATION STATE'));
     assert.ok(ragPrompt.userPrompt.includes('Double Progression'));
   });
@@ -229,7 +229,7 @@ async function runTests() {
   test('generateLocalRagResponse properly introduces bot for "Who are you?"', () => {
     const chunks = chatbot.retrieveRagChunks('who are you');
     const res = chatbot.generateLocalRagResponse('Who are you?', chunks);
-    assert.match(res, /IronLog AI Coach/);
+    assert.match(res, /Racknote AI Coach/);
     assert.match(res, /hypertrophy/);
   });
 
