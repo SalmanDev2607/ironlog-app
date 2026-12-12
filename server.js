@@ -91,7 +91,7 @@ function startServer(port, host = '0.0.0.0') {
       process.exitCode = 1;
     }
   });
-  server.listen(port, host, () => console.log(`Racknote is running at http://localhost:${port}/`));
+  server.listen(port, host, () => console.log(`IronLog is running at http://localhost:${port}/`));
 }
 
 if (require.main === module) {

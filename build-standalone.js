@@ -1,4 +1,4 @@
-// Build script to bundle Racknote into a single self-contained HTML file
+// Build script to bundle IronLog into a single self-contained HTML file
 // for zero-dependency offline usage (double-clickable via file://)
 
 const fs = require('fs');
@@ -38,7 +38,7 @@ const standaloneHtml = `<!DOCTYPE html>
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <title>Racknote — Strength Training Log</title>
+  <title>IronLog — Strength Training Log</title>
   
   <meta name="description" content="Plan workouts, log sets, and track your strength progress offline.">
   <meta name="theme-color" content="#171a18" media="(prefers-color-scheme: dark)">
@@ -46,7 +46,7 @@ const standaloneHtml = `<!DOCTYPE html>
   
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <meta name="apple-mobile-web-app-title" content="Racknote">
+  <meta name="apple-mobile-web-app-title" content="IronLog">
   
   <link rel="icon" type="image/svg+xml" href="${iconDataUri}">
   <link rel="apple-touch-icon" href="${iconDataUri}">

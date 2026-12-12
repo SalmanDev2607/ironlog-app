@@ -1,4 +1,4 @@
-// Racknote State Management & Persistence
+// IronLog State Management & Persistence
 
 import { MEASUREMENT_KEYS, MUSCLE_GROUPS, MUSCLE_TO_MEASUREMENT, getMuscleScore, getLocalDate, getLatestMeasurements } from './exercises.js';
 import { normalizePlan, cleanPlanTargets } from './planner.js';
@@ -220,7 +220,7 @@ export function loadState() {
     localAccount = localStorage.getItem(ACCOUNT_KEY);
     return reloadCurrentState();
   } catch (err) {
-    console.error('Failed to load Racknote data:', err);
+    console.error('Failed to load IronLog data:', err);
     AppState = structuredClone(DEFAULT_STATE);
   }
   savedState = structuredClone(AppState);
@@ -388,7 +388,7 @@ export function saveState({ fromCloud = false, deviceOnly = false } = {}) {
     if (syncable && next !== onDisk) onSaveListener?.();
     return true;
   } catch (err) {
-    console.error('Failed to save Racknote data:', err);
+    console.error('Failed to save IronLog data:', err);
     storageError = 'This device could not save your changes. Free up storage or download a backup.';
     return false;
   }
@@ -504,7 +504,7 @@ export function updateProjection({ renewDate = false } = {}) {
  * Export full state as JSON file
  */
 export function exportStateJson() {
-  downloadStateFile(JSON.stringify(AppState, null, 2), 'application/json', `racknote-backup-${getTodayDate()}.json`);
+  downloadStateFile(JSON.stringify(AppState, null, 2), 'application/json', `ironlog-backup-${getTodayDate()}.json`);
 }
 
 function downloadStateFile(content, type, name) {
@@ -525,7 +525,7 @@ export function importStateJson(jsonString) {
   try {
     const parsed = JSON.parse(jsonString);
     if (!isRecord(parsed) || !['p', 'w', 'm', 's'].some(key => Object.hasOwn(parsed, key))) {
-      throw new Error('File does not appear to be a Racknote backup.');
+      throw new Error('File does not appear to be an IronLog backup.');
     }
     if (['w', 'm', 's'].some(key => key in parsed && !Array.isArray(parsed[key]))) {
       throw new Error('The backup contains invalid log data.');
@@ -566,6 +566,6 @@ export function exportWorkoutsCsv(exercisesDict) {
     const safeText = /^\s*[=+@-]|^[\t\r\n]/.test(value) ? "'" + value : value;
     return '"' + safeText.replaceAll('"', '""') + '"';
   }).join(',')).join('\r\n');
-  downloadStateFile(csv, 'text/csv;charset=utf-8', `racknote-workouts-${getTodayDate()}.csv`);
+  downloadStateFile(csv, 'text/csv;charset=utf-8', `ironlog-workouts-${getTodayDate()}.csv`);
   return true;
 }

@@ -87,7 +87,7 @@ window.supabase = {
     const undisclosed = await ctx.request.get(app + '.git/config');
     assert.equal(undisclosed.status(), 404);
     await page.goto(app + '?tab=today');
-    assert.match(await page.title(), /Racknote/);
+    assert.match(await page.title(), /IronLog/);
     await page.locator('.welcome-photo').evaluate(image => image.decode());
     assert.deepEqual(guestAuthRequests, []);
     await page.getByRole('button', { name: 'Continue on this device' }).click();
@@ -143,10 +143,10 @@ window.supabase = {
     assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
     const backup = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Download backup' }).click();
-    assert.match((await backup).suggestedFilename(), /^racknote-backup-/);
+    assert.match((await backup).suggestedFilename(), /^ironlog-backup-/);
     const csv = page.waitForEvent('download');
     await page.getByRole('button', { name: 'Export workouts (CSV)' }).click();
-    assert.match((await csv).suggestedFilename(), /^racknote-workouts-/);
+    assert.match((await csv).suggestedFilename(), /^ironlog-workouts-/);
     await page.evaluate(async () => { await navigator.serviceWorker.ready; });
     await page.waitForFunction(() => !!navigator.serviceWorker.controller);
     if (engine === 'chromium') await ctx.setOffline(true);
@@ -282,7 +282,7 @@ window.supabase = {
     await personal.goto(app);
     await personal.getByRole('button', { name: 'Continue on this device' }).click();
     await personal.getByLabel('Primary Goal').selectOption('lose');
-    await personal.getByRole('button', { name: 'Preview my Racknote plan' }).click();
+    await personal.getByRole('button', { name: 'Preview my IronLog plan' }).click();
     const planDialog = personal.getByRole('dialog');
     await planDialog.getByRole('heading', { name: 'Your week at a glance' }).waitFor();
     const secondWorkout = planDialog.locator('#planPreviewDays details').nth(1);
@@ -292,7 +292,7 @@ window.supabase = {
     assert.notEqual(await secondWorkout.getAttribute('open'), null);
     await planDialog.getByRole('button', { name: 'Cancel' }).click();
     await personal.getByRole('heading', { name: 'Set up your training profile' }).waitFor();
-    await personal.getByRole('button', { name: 'Preview my Racknote plan' }).click();
+    await personal.getByRole('button', { name: 'Preview my IronLog plan' }).click();
     await planDialog.getByLabel('Equipment').selectOption('bodyweight');
     await planDialog.getByLabel('Time per workout').selectOption('30');
     const weekday = await personal.evaluate(() => new Date().getDay());
@@ -308,7 +308,7 @@ window.supabase = {
     await personal.getByRole('heading', { name: /Full body/ }).waitFor();
     await personal.getByRole('heading', { name: 'Optional activity' }).waitFor();
     await personal.getByRole('button', { name: 'Browse training plans' }).click();
-    await planDialog.getByRole('button', { name: 'Preview Racknote plan' }).click();
+    await planDialog.getByRole('button', { name: 'Preview IronLog plan' }).click();
     await planDialog.getByText('Exercises to leave out', { exact: true }).click();
     await planDialog.getByRole('checkbox', { name: 'Bodyweight Squat', exact: true }).check();
     await planDialog.getByRole('button', { name: 'Use this plan' }).click();
@@ -322,7 +322,7 @@ window.supabase = {
     await personal.getByRole('button', { name: 'Browse training plans' }).click();
     await planDialog.getByRole('button', { name: 'Use my own plan' }).click();
     await personal.getByRole('button', { name: 'Browse training plans' }).click();
-    await planDialog.getByRole('button', { name: 'Preview Racknote plan' }).click();
+    await planDialog.getByRole('button', { name: 'Preview IronLog plan' }).click();
     assert.equal(await planDialog.getByLabel('Equipment').inputValue(), 'bodyweight');
     await planDialog.getByLabel('Equipment').selectOption('dumbbells');
     await planDialog.getByLabel('Training goal').selectOption('gain');

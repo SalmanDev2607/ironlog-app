@@ -1,15 +1,19 @@
-# Racknote maintenance report
+# IronLog maintenance report
 
-December 10–11, 2026
+December 10–12, 2026
 
-The production site is [Racknote on GitHub Pages](https://salmandev2607.github.io/ironlog-app/). The repository is [SalmanDev2607/ironlog-app](https://github.com/SalmanDev2607/ironlog-app). The configured personal SSH key authenticated as `SalmanDev2607`.
+The production site is [IronLog on GitHub Pages](https://salmandev2607.github.io/ironlog-app/). The repository is [SalmanDev2607/ironlog-app](https://github.com/SalmanDev2607/ironlog-app). The configured personal SSH key authenticated as `SalmanDev2607`.
 
-## Racknote redesign
+## IronLog name and Google sign-in
 
-- Racknote is the new product name. The redesign updates the landing and sign-in screens, workout layout, dark and light themes, app icon, install metadata, privacy page, offline build, and backup filenames. The app uses the existing site address and storage keys so installed apps, saved logs, and cloud sessions can carry over.
+- The website, installed app, privacy page, standalone build, and export filenames use IronLog. The app uses the existing site address and storage keys so installed apps, saved logs, and cloud sessions can carry over.
+- The Google account chooser uses the hostname of the Supabase OAuth callback. Browser policy blocked access to both dashboards. To publish IronLog as the verified app identity, set the app name to **IronLog** in Google Auth Platform → Branding. Use the IronLog homepage, privacy policy, and app logo, then verify and publish the branding. [Google OAuth branding](https://support.google.com/cloud/answer/15549049) · [IronLog privacy policy](https://salmandev2607.github.io/ironlog-app/privacy.html) · [IronLog logo](icons/ironlog-512.png)
+- A branded callback hostname such as `ironlog.supabase.co` would require an available vanity subdomain on a paid Supabase plan and a corresponding authorized callback in Google. [Supabase vanity subdomains](https://supabase.com/docs/guides/platform/custom-domains#vanity-subdomains)
+
+## Interface redesign
 - The landing page gives device-only training and account backup their own entry points. Today puts the workout and set entry in the main column and the plan and weight controls alongside them on desktop. Active workouts show the workout name, elapsed time, and working sets logged.
 - Guest visits defer the cloud SDK until sign-in or an existing session needs it. A declined Google sign-in shows a retry message. The theme button switches from the theme on screen, including when it follows the system. The assistant clears keyboard focus when closed and returns focus to the opening control.
-- The hosted Supabase project reported email and Google as enabled, and its authorization request redirected to Google. The Google Cloud project was readable through the CLI. The Branding page was inaccessible through the browser connection, so the Racknote consent branding remains pending. Publishing the name and logo for a public OAuth app requires Google brand verification. A branded Supabase hostname is a separate domain option. [Google brand verification](https://developers.google.com/identity/verification/authentication-verification) · [Supabase custom domains](https://supabase.com/docs/guides/platform/custom-domains)
+- The hosted Supabase project reported email and Google as enabled, and its authorization request redirected to Google during the redesign verification.
 - The browser suite passed in Chrome, Firefox, and WebKit. The desktop and 320 px views passed automated accessibility checks covering the landing page, profile setup, Today, an active workout, and light theme. An isolated Supabase project passed real email signup, password recovery, account isolation, and concurrent offline backup.
 - The landing photograph is by Victor Freitas. [Photo on Pexels](https://www.pexels.com/photo/black-barbel-2261481/) · [Pexels license](https://www.pexels.com/license/)
 

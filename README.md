@@ -1,6 +1,6 @@
-# Racknote — Strength Training Log
+# IronLog — Strength Training Log
 
-Racknote was previously called IronLog. The existing GitHub Pages address opens the redesigned app and keeps existing logs available on the same device.
+The existing GitHub Pages address opens the redesigned app and keeps existing logs available on the same device.
 
 An adaptive, progressive hypertrophy workout tracker and body aesthetic engine built with Golden-Era proportion targets, muscle recovery tracking, smart progressive overload, and **offline-first cloud synchronization**.
 
@@ -23,7 +23,7 @@ Log workouts offline and optionally sign in to sync across devices. The app can 
 
 ### 📚 Comprehensive Exercise Library & Routine Splits
 - **93 categorized exercises:** Gym, dumbbell, and bodyweight movements across 11 muscle groups.
-- **Racknote plans** — Choose your goal, experience, training days, equipment, session length, and exercises to leave out. Preview a full week, including exercise names, sets, reps, and rest, then select **Use this plan**. Open **Browse training plans** on Today to revisit your choice.
+- **IronLog plans** — Choose your goal, experience, training days, equipment, session length, and exercises to leave out. Preview a full week, including exercise names, sets, reps, and rest, then select **Use this plan**. Open **Browse training plans** on Today to revisit your choice.
 - **15 Pre-Built Training Splits**:
   - Push / Pull / Legs (PPL A & B variations)
   - Upper / Lower (Upper A/B, Lower A/B)
@@ -51,7 +51,7 @@ Log workouts offline and optionally sign in to sync across devices. The app can 
 - **Training history**: Review workouts by date in the calendar and check exercise records, estimated one-rep maxes, and past sets.
 - **Weight history**: Log or correct earlier weigh-ins and see a rolling seven-day average.
 - **Body measurements**: Record the measurements you took, choose the date, and see estimates based on your latest values and weight trend.
-- **Backups**: Download JSON, merge an Racknote backup into your existing log, or export workouts to CSV.
+- **Backups**: Download JSON, merge an IronLog backup into your existing log, or export workouts to CSV.
 
 ### 📱 Progressive Web App (PWA)
 - **Installable**: Add to home screen on Android, iPhone, iPad, and desktop for an app-like experience.

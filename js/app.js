@@ -1,4 +1,4 @@
-// Racknote Main Application Controller
+// IronLog Main Application Controller
 
 import { 
   DEFAULT_EXERCISES, 
@@ -240,7 +240,7 @@ export function openModal(htmlContent) {
   mb.innerHTML = htmlContent;
   md.style.display = 'flex';
   md.classList.add('show');
-  mb.setAttribute('aria-label', mb.querySelector('h2')?.textContent || 'Racknote dialog');
+  mb.setAttribute('aria-label', mb.querySelector('h2')?.textContent || 'IronLog dialog');
   mb.scrollTop = 0;
   mb.focus();
 }
@@ -343,7 +343,7 @@ function renderHeader({ setup = false } = {}) {
       <div class="app-brand">
         <img src="./icons/icon.svg" alt="" class="app-logo">
         <div>
-          <h1>Racknote</h1>
+          <h1>IronLog</h1>
           <div class="mu-sm">${getFormattedHeaderDate()}</div>
         </div>
       </div>
@@ -514,7 +514,7 @@ function renderAuthLandingView() {
   return `
     <section class="welcome">
       <header class="welcome-header">
-        <div class="welcome-brand"><img src="./icons/icon.svg" alt="" width="38" height="38"><span>Racknote</span></div>
+        <div class="welcome-brand"><img src="./icons/icon.svg" alt="" width="38" height="38"><span>IronLog</span></div>
         ${onlineApp ? '<a class="welcome-privacy" href="./privacy.html">Privacy policy</a>' : ''}
       </header>
       <div class="welcome-layout ${onlineApp ? '' : 'welcome-local-only'}">
@@ -545,7 +545,7 @@ function renderOnboardingView() {
     ${renderHeader({ setup: true })}
     <div class="c onboarding-card">
       <h2>Set up your training profile</h2>
-      <p class="mu">Tell Racknote what you’re training for, then choose how to plan your workouts.</p>
+      <p class="mu">Tell IronLog what you’re training for, then choose how to plan your workouts.</p>
       
       <label for="ob_gender">Gender</label>
       <select id="ob_gender">
@@ -588,8 +588,8 @@ function renderOnboardingView() {
       </select>
 
       <div class="plan-paths">
-        <section><h3>Get a plan from Racknote</h3><p class="mu-sm">Preview a weekly plan based on your goal, equipment, and available time.</p>
-          <button class="w" onclick="IronLog.openPlanSettings()">Preview my Racknote plan</button></section>
+        <section><h3>Get a plan from IronLog</h3><p class="mu-sm">Preview a weekly plan based on your goal, equipment, and available time.</p>
+          <button class="w" onclick="IronLog.openPlanSettings()">Preview my IronLog plan</button></section>
         <section><h3>Follow your own plan</h3><p class="mu-sm">Build reusable routines and choose when to train.</p>
           <button class="g w" onclick="IronLog.useOwnPlan()">Use my own plan</button></section>
       </div>
@@ -656,7 +656,7 @@ function renderTrainingWeek(state) {
       <ul>${scheduledDays.map(day => `<li><strong>${PLAN_WEEKDAYS[day]}</strong><span>${escapeMarkup(state.routines[state.routineSchedule[day]].name)}</span></li>`).join('')}</ul>
     </details>` : '<p class="mu-sm">Pick a saved routine for today or assign routines to repeat every week.</p>';
   }
-  if (!state.plan) return '<p class="mu-sm">Preview a personalized Racknote plan or build your own weekly schedule.</p>';
+  if (!state.plan) return '<p class="mu-sm">Preview a personalized IronLog plan or build your own weekly schedule.</p>';
   return `<details class="plan-week">
     <summary>Weekly plan · ${PLAN_GOALS[getPlanGoal(state.p)]}</summary>
     ${renderPlanSessions(getPersonalizedWeek(state))}
@@ -735,7 +735,7 @@ function renderTodayView() {
       <label for="workoutPlan">Today’s workout</label>
       <div class="routine-plan-actions">
         <select id="workoutPlan" onchange="IronLog.setDayOverride(this.value)">
-          <option value="auto" ${currentOverrideVal === 'auto' ? 'selected' : ''}>${ownPlan ? 'My weekly schedule' : state.plan ? 'Racknote schedule' : 'Automatic (by weekday)'}</option>
+          <option value="auto" ${currentOverrideVal === 'auto' ? 'selected' : ''}>${ownPlan ? 'My weekly schedule' : state.plan ? 'IronLog schedule' : 'Automatic (by weekday)'}</option>
           ${savedRoutines.length ? `<optgroup label="My routines">${savedRoutines.map(([id, plan]) => `
             <option value="${id}" ${currentOverrideVal === id ? 'selected' : ''}>${escapeMarkup(plan.name)}</option>
           `).join('')}</optgroup>` : ''}
@@ -1995,8 +1995,8 @@ window.IronLog = {
     openModal(`
       <h2>Choose a training plan</h2>
       <div class="plan-paths">
-        <section><h3>Racknote plan</h3><p class="mu-sm">Get a weekly plan with exercises, sets, and reps matched to your goal, equipment, and schedule.</p>
-          <button onclick="IronLog.openPlanSettings()">Preview Racknote plan</button></section>
+        <section><h3>IronLog plan</h3><p class="mu-sm">Get a weekly plan with exercises, sets, and reps matched to your goal, equipment, and schedule.</p>
+          <button onclick="IronLog.openPlanSettings()">Preview IronLog plan</button></section>
         <section><h3>My own plan</h3><p class="mu-sm">Build routines, assign them to weekdays, or choose what to train each day.</p>
           ${state.plan?.source === 'own'
             ? '<button class="g" onclick="IronLog.openRoutineList()">Open my routines</button>'
@@ -2022,7 +2022,7 @@ window.IronLog = {
     const choices = [...new Set(Object.keys(PLAN_EQUIPMENT).flatMap(getPlanExerciseOptions))]
       .sort((a, b) => DEFAULT_EXERCISES[a].name.localeCompare(DEFAULT_EXERCISES[b].name));
     openModal(`
-      <h2>Your Racknote plan</h2>
+      <h2>Your IronLog plan</h2>
       <form id="personalPlanForm">
         <div class="gr">
           <div><label for="planGoal">Training goal</label>
@@ -2074,7 +2074,7 @@ window.IronLog = {
       event.preventDefault();
       if ((!getState().p) !== settingUp) return closeModal();
       const recommendation = updatePreview();
-      if (recommendation && saveTrainingPlan(recommendation.plan, recommendation.profile)) showToast('Your Racknote plan is active.');
+      if (recommendation && saveTrainingPlan(recommendation.plan, recommendation.profile)) showToast('Your IronLog plan is active.');
     });
     updatePreview();
   },
@@ -3119,7 +3119,7 @@ window.IronLog = {
   showPasswordResetForm() {
     const content = `
       <h2>🔑 Set New Password</h2>
-      <p class="mu-sm" style="margin-bottom:16px">Choose a strong new password for your Racknote account.</p>
+      <p class="mu-sm" style="margin-bottom:16px">Choose a strong new password for your IronLog account.</p>
       <div id="pr_error" style="display:none;color:var(--rd);font-size:13px;margin-bottom:10px;padding:8px;background:rgba(239,68,68,0.1);border-radius:6px"></div>
       <form onsubmit="event.preventDefault(); IronLog.submitNewPassword()">
       <label for="pr_password">New password</label>
