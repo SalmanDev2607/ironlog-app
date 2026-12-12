@@ -271,6 +271,78 @@ async function runTests() {
     state.ov = null;
   });
 
+  await testAsync('a greeting before a question still answers for the requested exercise', async () => {
+    const result = await chatbot.askChatbot('Hi, how do I do a Romanian deadlift?');
+    assert.strictEqual(result.exerciseId, 'rd');
+    assert.match(result.response, /Romanian Deadlift/i);
+    assert.match(result.response, /hips/i);
+    assert.match(result.response, /demonstration/i);
+    assert.strictEqual((await chatbot.askChatbot('How do I do a dumbbell RDL?')).exerciseId, 'db_rdl');
+    assert.strictEqual((await chatbot.askChatbot('Show me push-ups')).exerciseId, 'pu');
+  });
+
+  await testAsync('common app questions point to the right screens and actions', async () => {
+    const answers = [
+      ['Where do I find the videos?', /Play video/],
+      ['How do I reset my password?', /Forgot password/],
+      ['How do I add custom exercises?', /Add exercise/],
+      ['How do I change my workout today?', /selector/],
+      ['How do I use exercise filters?', /Clear filters/],
+      ['What is my plan for muscle growth?', /Muscle gain/],
+      ['How do I lose fat?', /Fat loss/],
+      ['Thanks', /welcome/i]
+    ];
+    for (const [question, expected] of answers) {
+      const result = await chatbot.askChatbot(question);
+      assert.match(result.response, expected, question);
+    }
+  });
+
+  await testAsync('personal answers use live completed workouts and weigh-ins', async () => {
+    global.localStorage.clear();
+    const { getState, loadState } = await import('../js/state.js');
+    loadState();
+    assert.match((await chatbot.askChatbot('What is my latest weight?')).response, /haven’t logged/);
+    const state = getState();
+    state.s = [{ d: '2026-12-11', n: 'Pull B', sets: [] }, { d: '2026-12-08', n: 'Training', sets: [] }];
+    state.w = [{ d: '2026-12-12', w: 75 }];
+    state.wu = 'lbs';
+    assert.match((await chatbot.askChatbot('How many workouts have I logged?')).response, /\*\*2\*\*/);
+    assert.match((await chatbot.askChatbot('What was my last workout?')).response, /Pull B/);
+    assert.match((await chatbot.askChatbot('What is my latest weight?')).response, /165\.3 lbs/);
+    state.s.push({ d: '2026-12-12', n: 'Legs A', sets: [] });
+    assert.match((await chatbot.askChatbot('What was my last workout?')).response, /Legs A/);
+    loadState();
+  });
+
+  test('malformed chat history recovers without dropping valid messages', () => {
+    const key = 'il_chatbot_history_v5:local';
+    sessionStorage.setItem(key, '{}');
+    assert.deepStrictEqual(chatbot.getChatHistory(), []);
+    sessionStorage.setItem(key, JSON.stringify([null, { sender: 'bot', text: 10 }, { sender: 'user', text: 'Hi' }]));
+    assert.deepStrictEqual(chatbot.getChatHistory(), [{ sender: 'user', text: 'Hi' }]);
+    sessionStorage.clear();
+  });
+
+  await testAsync('Gemini handles a full model name and separates instructions from the question', async () => {
+    const original = global.fetch;
+    global.fetch = async (url, options) => {
+      assert.match(url, /\/models\/gemini-3\.5-flash-lite:generateContent$/);
+      assert.ok(!url.includes('/models/models'));
+      const payload = JSON.parse(options.body);
+      assert.deepStrictEqual(payload.systemInstruction.parts, [{ text: 'Coach context' }]);
+      assert.deepStrictEqual(payload.contents[0].parts, [{ text: 'Training question' }]);
+      return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ thought: true, text: 'internal' }, { text: ' Sample answer ' }] } }] }));
+    };
+    try {
+      const result = await chatbot.callCloudLlm({ systemPrompt: 'Coach context', userPrompt: 'Training question' },
+        { provider: 'gemini', apiKey: 'mock', model: 'models/gemini-3.5-flash-lite' });
+      assert.strictEqual(result, 'Sample answer');
+    } finally {
+      global.fetch = original;
+    }
+  });
+
   // 19. Write-Only API Key Behavior (Preserved on empty input)
   test('setAiConfig preserves existing apiKey when updated with non-empty configuration', () => {
     chatbot.setAiConfig({ apiKey: 'secret_gemini_key_xyz', provider: 'gemini' });

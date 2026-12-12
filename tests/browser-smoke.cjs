@@ -112,6 +112,10 @@ window.supabase = {
     await page.getByText('× 8 reps').first().waitFor();
     await page.getByRole('button', { name: 'Pause rest timer' }).click();
     await page.getByRole('button', { name: 'Resume rest timer' }).waitFor();
+    const assistantButton = page.getByRole('button', { name: 'Open training assistant', exact: true });
+    await assistantButton.click();
+    const assistant = page.getByRole('region', { name: 'Training assistant' });
+    await assistant.getByRole('button', { name: 'Close assistant' }).click();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
 
     await page.reload();
@@ -174,6 +178,51 @@ window.supabase = {
     await exerciseGuide.getByRole('button', { name: 'Add video' }).waitFor();
     assert.equal(await exerciseGuide.getByRole('link', { name: 'Watch on YouTube' }).count(), 0);
     await exerciseGuide.getByRole('button', { name: 'Got it' }).click();
+
+    const question = assistant.getByRole('textbox', { name: 'Ask about training' });
+    const send = assistant.getByRole('button', { name: 'Send question' });
+    await assistantButton.click();
+    await question.fill('Hi, how do I do a Romanian deadlift?');
+    await question.press('Enter');
+    await assistant.getByRole('log').getByText(/Romanian Deadlift.*primarily trains/).waitFor();
+    await assistant.getByRole('button', { name: 'Open exercise guide' }).click();
+    await exerciseGuide.getByRole('heading', { name: /Romanian Deadlift/ }).waitFor();
+    await exerciseGuide.getByRole('button', { name: 'Got it' }).click();
+    await question.fill('What was my last workout?');
+    await send.click();
+    await assistant.getByText(/Your last completed workout was/).waitFor();
+
+    let finishCloudResponse;
+    const cloudResponse = new Promise(resolve => { finishCloudResponse = resolve; });
+    await ctx.route('https://api.openai.com/v1/chat/completions', async route => {
+      const headers = {
+        'Access-Control-Allow-Origin': '*',
+        'Access-Control-Allow-Headers': 'authorization, content-type',
+        'Access-Control-Allow-Methods': 'POST, OPTIONS'
+      };
+      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+      await cloudResponse;
+      await route.fulfill({ status: 503, headers, json: { error: { message: 'Provider unavailable in test' } } });
+    });
+    await assistant.getByRole('button', { name: 'Assistant settings' }).click();
+    await exerciseGuide.getByLabel('AI provider').selectOption('openai');
+    await exerciseGuide.getByLabel('Personal API key').fill('mock-provider-key');
+    await exerciseGuide.getByRole('button', { name: 'Save settings' }).click();
+    await question.fill('How does progressive overload work?');
+    await send.click();
+    const busy = assistant.getByRole('status').filter({ hasText: 'Working on your answer' });
+    await busy.waitFor();
+    assert.equal(await send.isDisabled(), true);
+    await assistant.getByRole('button', { name: 'Close assistant' }).click();
+    await assistantButton.click();
+    await busy.waitFor();
+    finishCloudResponse();
+    await assistant.getByText('Cloud answer unavailable. Showing an offline answer.').waitFor();
+    await assistant.getByRole('log').getByText(/Use double progression/).waitFor();
+    assert.equal(await send.isDisabled(), false);
+    await question.press('Escape');
+    assert.ok(await assistantButton.evaluate(el => el === document.activeElement));
+
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.getByLabel('Display theme').selectOption('system');
@@ -201,10 +250,15 @@ window.supabase = {
     await exerciseGuide.getByRole('button', { name: 'Play video' }).click();
     await exerciseGuide.getByText('Connect to the internet to watch.').waitFor();
     assert.equal(await player.count(), 0);
+    await exerciseGuide.getByRole('button', { name: 'Got it' }).click();
+    await assistantButton.click();
+    await question.fill('Where are the exercise videos?');
+    await question.press('Enter');
+    await assistant.getByRole('log').getByText(/Written form steps are available offline/).waitFor();
     assert.deepEqual(errors, []);
     await ctx.close();
     if (!srv.listening) await new Promise(resolve => srv.listen(port, '127.0.0.1', resolve));
-    console.log('PASS mobile workout, rest timer, exercise search, demo playback controls, custom videos, exports, and offline guides');
+    console.log('PASS mobile workout, rest timer, exercise videos, assistant answers, cloud fallback, exports, and offline startup');
 
     const workoutContext = await browser.newContext(mobileContextOptions);
     await workoutContext.route('https://cdn.jsdelivr.net/**', route => route.abort());

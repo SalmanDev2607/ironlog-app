@@ -1,18 +1,14 @@
 // IronLog RAG (Retrieval-Augmented Generation) AI Chatbot & Semantic Similarity Cache
 // Offline-first, strictly scoped to IronLog and hypertrophy gym training.
 
-import { 
-  DEFAULT_EXERCISES, 
-  MUSCLE_GROUPS, 
-  GOLDEN_RATIOS, 
-  getMuscleRecovery
-} from './exercises.js';
+import { DEFAULT_EXERCISES } from './exercises.js';
+import { EXERCISE_VIDEOS } from './exercise-videos.js';
 import { getTrainingSchedule } from './planner.js';
 
 import { 
   getState, 
   getTodayDate, 
-  getLatestWeight,
+  compareWorkouts,
   getLocalAccount,
   formatWeight 
 } from './state.js';
@@ -22,11 +18,13 @@ import { getClient } from './supabase.js';
 import { ICONS } from './icons.js';
 
 const CACHE_STORAGE_KEY = 'il_chatbot_cache_v5';
+const CACHE_VERSION = 3;
 const HISTORY_STORAGE_KEY = 'il_chatbot_history_v5';
 const AI_CONFIG_STORAGE_KEY = 'il_ai_config_v2';
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
 const EMBEDDING_MODELS = { gemini: 'gemini-embedding-001', openai: 'text-embedding-3-small' };
 const MAX_CACHE_ENTRIES = 150;
+const MAX_QUESTION_LENGTH = 500;
 const SIMILARITY_THRESHOLD = 0.70; // 70% similarity threshold for cache hit
 
 // -------------------------------------------------------------
@@ -40,7 +38,7 @@ export const IRONLOG_RAG_CORPUS = [
     keywords: ['progressive', 'overload', 'progression', 'suggest', 'weight', 'increase', 'reps', 'sets', 'algorithm'],
     content: `Use double progression by adding reps at your current weight, then increasing the load once your sets reliably reach the top of the rep range with good form.
 • IronLog pre-fills the last logged weight for an exercise. Adjust it when you’re ready to progress.
-• If you haven’t logged the exercise before, IronLog estimates a starting weight using your bodyweight and the exercise’s multiplier.
+• A new weighted exercise in a personalized plan starts with an empty weight field. Choose a load you can control through the target rep range.
 • The Today tab shows target sets and a rep range. You can record additional sets when needed.`
   },
   {
@@ -84,7 +82,8 @@ Open Browse training plans on Today to preview the recommended week and choose U
 • Biceps & Triceps: Incline Dumbbell Curl, Hammer Curl, Skull Crushers, Cable Rope Pushdown.
 • Legs (Quads, Hamstrings, Glutes, Calves): Barbell Back Squat, Romanian Deadlift (RDL), Leg Press, Bulgarian Split Squat, Standing Calf Raise.
 • Abs: Hanging Leg Raise, Cable Woodchoppers, Ab Wheel Rollouts.
-Users can create unlimited custom exercises via the Exercises tab.`
+Search by name or muscle in Exercises. Use the muscle buttons to narrow the list and Clear filters to reset it.
+Open an exercise for written form steps and a video. You can also select Guide during a workout. Select Add exercise in the Exercises tab to create your own movement.`
   },
   {
     id: 'active_workout_logging',
@@ -161,7 +160,7 @@ const SCOPE_KEYWORDS = [
   'csv', 'json', 'theme', 'dark', 'light', 'offline', 'guest', 'account', 'login',
   'signup', 'password', 'reset', 'unit', 'units', 'kg', 'lbs', 'cm',
   'setting', 'settings', 'cache',
-  'workout', 'routine', 'split', 'ppl', 'push', 'pull', 'legs', 'upper', 'lower',
+  'workout', 'routine', 'plan', 'split', 'ppl', 'push', 'pull', 'legs', 'upper', 'lower',
   'full body', 'arnold', 'bro', 'session', 'schedule', 'rest', 'active', 'checkin',
   'check in', 'start workout', 'finish', 'log', 'logging', 'override', 'swap', 'reorder', 'today',
   'exercise', 'exercises', 'lift', 'lifting', 'set', 'sets', 'rep', 'reps', 'weight',
@@ -177,8 +176,23 @@ const SCOPE_KEYWORDS = [
   'golden', 'ratio', 'ratios', 'proportions', 'grecian', 'steve', 'reeves', 'measurement',
   'measurements', 'tape', 'waist', 'arm', 'thigh', 'wrist', 'knee', 'bodyweight', 'fat',
   'bulk', 'cut', 'recomposition', 'timer', 'chime', 'bell', 'vibration', 'haptic',
-  'rag', 'ai', 'coach', 'assistant'
+  'rag', 'ai', 'coach', 'assistant', 'video', 'videos', 'filter', 'filters'
 ];
+
+const CHAT_INTRO = 'I’m the **IronLog AI Coach**. Ask me about today’s workout, exercise form and videos, hypertrophy, or your training log.';
+const CHAT_GREETINGS = new Set(['hi', 'hello', 'hey', 'good morning', 'good afternoon', 'good evening',
+  'who are you', 'who r u', 'what are you', 'what can you do', 'help', 'introduce yourself']);
+const CHAT_THANKS = new Set(['thanks', 'thank you', 'thanks a lot', 'thank you so much']);
+const EXERCISE_ALIASES = {
+  bp: ['bench press', 'flat bench press', 'barbell bench'],
+  dbp: ['dumbbell bench press'],
+  dl: ['deadlift', 'conventional deadlift'],
+  sq: ['squat', 'back squat'],
+  rd: ['rdl'],
+  db_rdl: ['dumbbell rdl'],
+  pu: ['pushup', 'pushups', 'push up'],
+  pu_pull: ['pull up', 'pull ups', 'pullup', 'pullups', 'chin up', 'chin ups', 'chinup', 'chinups']
+};
 
 // -------------------------------------------------------------
 // Text Normalization & Keyword Extraction
@@ -351,10 +365,7 @@ export function isQueryInScope(query) {
   }
 
   // 2. Greetings
-  const greetings = ['hi', 'hello', 'hey', 'good morning', 'good afternoon', 'good evening', 'who are you', 'help', 'what can you do'];
-  if (greetings.some(g => norm === g || norm.startsWith(g + ' ') || norm.endsWith(' ' + g))) {
-    return true;
-  }
+  if (CHAT_GREETINGS.has(norm) || CHAT_THANKS.has(norm)) return true;
 
   // 3. Check explicit scope keywords with word boundaries
   for (const kw of SCOPE_KEYWORDS) {
@@ -371,7 +382,7 @@ export function isQueryInScope(query) {
     return true;
   }
 
-  return false;
+  return Boolean(findExerciseInQuestion(norm));
 }
 
 // -------------------------------------------------------------
@@ -383,27 +394,21 @@ export function isQueryInScope(query) {
  */
 export function retrieveRagChunks(query, topK = 3) {
   const qTokens = extractKeywords(query);
-  if (qTokens.length === 0) {
-    return IRONLOG_RAG_CORPUS.slice(0, topK);
-  }
+  if (qTokens.length === 0) return [];
 
   const scoredChunks = IRONLOG_RAG_CORPUS.map(chunk => {
     let score = 0;
     const chunkTokens = extractKeywords(chunk.title + ' ' + chunk.content);
     const chunkTokenSet = new Set(chunkTokens);
-    const keywordSet = new Set(chunk.keywords || []);
+    const keywordSet = new Set(extractKeywords(chunk.keywords.join(' ')));
+    const titleTokenSet = new Set(extractKeywords(chunk.title));
 
     for (const qt of qTokens) {
       // Direct keyword tag match (high weight)
       if (keywordSet.has(qt)) score += 4.0;
       // Title or content token match
       if (chunkTokenSet.has(qt)) score += 2.0;
-    }
-
-    // Substring match in title
-    const normTitle = normalizeQuery(chunk.title);
-    for (const qt of qTokens) {
-      if (normTitle.includes(qt)) score += 3.0;
+      if (titleTokenSet.has(qt)) score += 3.0;
     }
 
     return { chunk, score };
@@ -411,12 +416,7 @@ export function retrieveRagChunks(query, topK = 3) {
 
   scoredChunks.sort((a, b) => b.score - a.score);
 
-  // Return topK chunks with non-zero scores, or first topK if none scored
-  const positive = scoredChunks.filter(s => s.score > 0);
-  if (positive.length > 0) {
-    return positive.slice(0, topK).map(s => s.chunk);
-  }
-  return IRONLOG_RAG_CORPUS.slice(0, topK);
+  return scoredChunks.filter(s => s.score > 0).slice(0, topK).map(s => s.chunk);
 }
 
 // -------------------------------------------------------------
@@ -426,7 +426,7 @@ export function retrieveRagChunks(query, topK = 3) {
 /**
  * Generate embedding vector using Gemini (Free) or OpenAI
  */
-export async function generateEmbedding(text, apiKey, provider = 'gemini') {
+export async function generateEmbedding(text, apiKey, provider = 'gemini', signal = AbortSignal.timeout?.(8000)) {
   if (!text || !apiKey) return null;
 
   try {
@@ -440,7 +440,7 @@ export async function generateEmbedding(text, apiKey, provider = 'gemini') {
       };
 
       const res = await fetch(url, {
-        signal: AbortSignal.timeout?.(8000),
+        signal,
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey.trim() },
         body: JSON.stringify(payload)
@@ -460,7 +460,7 @@ export async function generateEmbedding(text, apiKey, provider = 'gemini') {
       };
 
       const res = await fetch(url, {
-        signal: AbortSignal.timeout?.(8000),
+        signal,
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
@@ -488,15 +488,17 @@ export async function searchSupabasePgVector(query, apiKey, provider = 'gemini',
     const client = getClient();
     if (!client || !EMBEDDING_MODELS[provider]) return null;
 
-    const queryEmbedding = await generateEmbedding(query, apiKey, provider);
+    const signal = AbortSignal.timeout?.(4000);
+    const queryEmbedding = await generateEmbedding(query, apiKey, provider, signal);
     if (!queryEmbedding) return null;
 
-    const { data, error } = await client.rpc('match_ironlog_documents', {
+    const request = client.rpc('match_ironlog_documents', {
       query_embedding: queryEmbedding,
       query_model: EMBEDDING_MODELS[provider],
       match_threshold: 0.35,
       match_count: topK
     });
+    const { data, error } = await (signal ? request.abortSignal(signal) : request);
 
     if (error || !Array.isArray(data) || data.length === 0) {
       return null;
@@ -572,12 +574,12 @@ function dateWithOffset(date, days) {
  */
 export function buildLiveUserContext() {
   const state = getState();
-  const todayStr = getTodayDate();
+  const now = new Date();
+  const todayStr = getTodayDate(now);
   const unit = state.wu || 'kg';
   const lenUnit = state.u || 'cm';
-  const latestWeight = getLatestWeight();
+  const latestWeight = state.w.at(-1);
 
-  const now = new Date();
   const dayAfterTomorrowDate = dateWithOffset(now, 2);
   const getPlan = date => {
     const plan = getTrainingSchedule(state, date);
@@ -607,7 +609,7 @@ export function buildLiveUserContext() {
 - Tomorrow's Movements: ${tomorrowExercises.join(', ') || 'None scheduled'}
 - Day After Tomorrow (${dayAfterTomorrowDate.toLocaleDateString(undefined, { weekday: 'long' })}): ${dayAfterTomorrowSplitName} (${dayAfterTomorrowExercises.join(', ') || 'None scheduled'})
 - Active Session: ${activeStatus}
-- Latest Logged Body Weight: ${formatWeight(latestWeight, unit)} ${unit}
+- Latest Logged Body Weight: ${latestWeight ? `${formatWeight(latestWeight.w, unit)} ${unit} on ${latestWeight.d}` : 'No weight logged'}
 - Length Unit: ${lenUnit}
 ${profileInfo}
 `.trim();
@@ -697,23 +699,17 @@ export async function callCloudLlm(ragPrompt, config) {
 
   // 1. Google Gemini API
   if (provider === 'gemini') {
-    const targetModel = model || GEMINI_MODEL;
+    const targetModel = (model || GEMINI_MODEL).replace(/^models\//, '');
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(targetModel)}:generateContent`;
 
     const payload = {
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            { text: ragPrompt.systemPrompt + '\n\n' + ragPrompt.userPrompt }
-          ]
-        }
-      ],
+      systemInstruction: { parts: [{ text: ragPrompt.systemPrompt }] },
+      contents: [{ role: 'user', parts: [{ text: ragPrompt.userPrompt }] }],
       generationConfig: { maxOutputTokens: 1600 }
     };
 
     const res = await fetch(url, {
-        signal: AbortSignal.timeout?.(12000),
+      signal: AbortSignal.timeout?.(12000),
       method: 'POST',
       headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey.trim() },
       body: JSON.stringify(payload)
@@ -726,9 +722,9 @@ export async function callCloudLlm(ragPrompt, config) {
     }
 
     const data = await res.json();
-    const candidate = data.candidates?.[0]?.content?.parts?.filter(part => !part.thought).map(part => part.text || '').join('');
+    const candidate = data.candidates?.[0]?.content?.parts?.filter(part => !part.thought).map(part => part.text || '').join('').trim();
     if (!candidate) throw new Error('No response text returned from Gemini API.');
-    return candidate.trim();
+    return candidate;
   }
 
   // 2. OpenAI / Compatible endpoint
@@ -763,9 +759,10 @@ export async function callCloudLlm(ragPrompt, config) {
     }
 
     const data = await res.json();
-    const candidate = data.choices?.[0]?.message?.content;
+    const content = data.choices?.[0]?.message?.content;
+    const candidate = typeof content === 'string' ? content.trim() : '';
     if (!candidate) throw new Error('No response text returned from OpenAI API.');
-    return candidate.trim();
+    return candidate;
   }
 
   throw new Error(`Unsupported AI provider: ${provider}`);
@@ -786,6 +783,7 @@ function validateAiEndpoint(endpoint) {
 export function resolveWorkoutScheduleQuery(query, date = new Date()) {
   const norm = normalizeQuery(query);
   if (!/\b(workouts?|routines?|splits?|schedule|train|exercises?|movements?|plan)\b/.test(norm)) return null;
+  if (/\b(change|switch|swap|choose|edit|override|skip|add|create|build|finish|log|logged|completed)\b/.test(norm)) return null;
   const state = getState();
   let target = date;
   let label = 'Today';
@@ -797,10 +795,11 @@ export function resolveWorkoutScheduleQuery(query, date = new Date()) {
     label = `Tomorrow (${target.toLocaleDateString(undefined, { weekday: 'long' })})`;
   } else if (!/\b(today|current)\b/.test(norm)) {
     const weekdays = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const weekday = weekdays.findIndex(day => norm.includes(day.toLowerCase()));
-    if (weekday < 0) return null;
-    target = dateWithOffset(date, (weekday - date.getDay() + 7) % 7);
-    label = weekdays[weekday];
+    const weekday = weekdays.findIndex(day => norm.split(' ').includes(day.toLowerCase()));
+    if (weekday >= 0) {
+      target = dateWithOffset(date, (weekday - date.getDay() + 7) % 7);
+      label = weekdays[weekday];
+    } else if (!/\bmy (workout|routine|split|schedule)\b/.test(norm)) return null;
   }
 
   const isToday = getTodayDate(target) === getTodayDate(date);
@@ -818,56 +817,102 @@ export function resolveWorkoutScheduleQuery(query, date = new Date()) {
   const exercises = [...new Set([...planned, ...(mods?.add || []), ...logged])].filter(id => !mods?.rm.includes(id) || logged.has(id));
   const details = exercises.map(id => {
     const name = state.customExercises[id]?.name || DEFAULT_EXERCISES[id]?.name || id;
-    const prescription = session?.targets[id];
+    const prescription = session?.targets?.[id];
     if (!prescription) return `• **${name}**`;
     const range = prescription.min === prescription.max ? prescription.min : `${prescription.min}–${prescription.max}`;
     return `• **${name}** · ${prescription.sets} sets of ${range} · ${prescription.rest}s rest`;
   });
   if (session?.activity) details.push(`Optional activity · ${session.activity} minutes`);
-  return `**${label}'s Scheduled Routine: ${name}**\n\n${details.join('\n')}`;
+  return `**${label}'s ${active ? 'Active Workout' : 'Scheduled Routine'}: ${name}**\n\n${details.join('\n') || 'No exercises have been added yet.'}`;
+}
+
+function findExerciseInQuestion(normalized) {
+  const exercises = { ...DEFAULT_EXERCISES, ...getState().customExercises };
+  let bestId;
+  let bestLength = 0;
+  for (const [id, exercise] of Object.entries(exercises)) {
+    const names = [exercise.name, exercise.name.split(' (')[0], ...(EXERCISE_ALIASES[id] || [])];
+    for (const candidate of names) {
+      const name = normalizeQuery(candidate);
+      if (name.length > bestLength && ` ${normalized} `.includes(` ${name} `)) {
+        bestId = id;
+        bestLength = name.length;
+      }
+    }
+  }
+  return bestId ? { id: bestId, exercise: exercises[bestId] } : null;
+}
+
+function resolveAssistantReply(query) {
+  const norm = normalizeQuery(query);
+  if (CHAT_GREETINGS.has(norm)) return { response: CHAT_INTRO, source: 'intro' };
+  if (CHAT_THANKS.has(norm)) return { response: 'You’re welcome!', source: 'intro' };
+
+  if (/\b(password|reset link)\b/.test(norm)) {
+    return { response: 'Open **Sign in** and select **Forgot password?** Enter the email for your IronLog account and choose **Send reset link**. Open that link from your email to set a new password.', source: 'app' };
+  }
+  if (/\b(custom exercises?|add (an? |my own )?exercises?)\b/.test(norm)) {
+    return { response: 'Open **Exercises → Add exercise**. Enter the name and primary muscle, then add form steps and a YouTube link if you have one. Select **Save Exercise**. You can add a video later from the exercise’s guide.', source: 'app' };
+  }
+  if (/\b(change|switch|choose|override|pick)\b.*\b(workout|routine|split)\b/.test(norm) && /\btoday\b/.test(norm)) {
+    return { response: 'On **Today**, open the **Today’s workout** selector under **Training plan**. Choose one of your routines, a built-in workout, or Rest Day. The selector is available between workouts.', source: 'app' };
+  }
+
+  const state = getState();
+  if (/\b(how many|number of|total)\b.*\bworkouts\b/.test(norm) && !/\b(should|plan|week|month)\b/.test(norm)) {
+    const count = state.s.length;
+    return { response: `You’ve logged **${count}** completed workout${count === 1 ? '' : 's'}. See them in **Progress → Workout History**.`, source: 'log' };
+  }
+  if (/\b(last|latest|most recent) (logged |completed )?(workout|session)\b|\bwhat did i train last\b/.test(norm)) {
+    const last = state.s.reduce((latest, session) => !latest || compareWorkouts(latest, session) < 0 ? session : latest, null);
+    return { response: last ? `Your last completed workout was **${last.n}** on ${last.d}. See the sets in **Progress → Workout History**.`
+      : 'You haven’t completed a workout yet. Choose **Start workout** on Today to log your first session.', source: 'log' };
+  }
+  if (/\b(latest|last|current) (logged |body )?weight\b|\bhow much do i weigh\b/.test(norm) &&
+      !/\b(set|lift|lifted|use|press|squat|deadlift|row)\b/.test(norm)) {
+    const last = state.w.at(-1);
+    return { response: last ? `Your latest logged weight was **${formatWeight(last.w, state.wu)} ${state.wu}** on ${last.d}.`
+      : 'You haven’t logged your weight yet. Add a reading in the **Weight** tab to start tracking it.', source: 'log' };
+  }
+
+  const match = findExerciseInQuestion(norm);
+  if (match && !/\b(sets|reps|weight|logged|records?|substitute|instead|alternatives?|add|remove|skip|swap)\b/.test(norm)) {
+    const { id, exercise } = match;
+    const steps = exercise.steps.map((step, index) => `${index + 1}. ${step}`).join('\n');
+    const hasVideo = exercise.videoId || EXERCISE_VIDEOS[id]?.length;
+    return {
+      response: `**${exercise.name}** primarily trains ${exercise.primary}.${steps ? `\n\n${steps}` : ''}${
+        exercise.mistakes ? `\n\n**Watch out for** ${exercise.mistakes}` : ''}${
+        hasVideo ? '\n\nOpen the exercise guide to watch the demonstration.' : ''}`,
+      source: 'exercise',
+      exerciseId: id
+    };
+  }
+  if (/\bvideos?\b/.test(norm)) {
+    return { response: 'Open **Exercises** and select a movement, or select **Guide** during a workout. Choose **Play video** to watch. Written form steps are available offline.', source: 'app' };
+  }
+  if (/\bfilters?\b/.test(norm) && /\b(exercises?|muscles?|library)\b/.test(norm)) {
+    return { response: 'In **Exercises**, search by name or muscle and tap a muscle button to narrow the list. **Clear filters** brings back the full library.', source: 'app' };
+  }
+  if (/\b(fat loss|lose fat|lose weight|weight loss)\b/.test(norm)) {
+    return { response: 'In **Today → Browse training plans**, choose **Fat loss** and enter the time and equipment you have. IronLog keeps resistance training in the plan and may schedule optional activity. Fat loss also depends on sustaining a calorie deficit over time.', source: 'app' };
+  }
+  if (/\b(muscle growth|muscle gain|gain muscle|build muscle|hypertrophy)\b/.test(norm) && /\b(plan|routine|workout)\b/.test(norm)) {
+    return { response: 'In **Today → Browse training plans**, choose **Muscle gain**. Set your experience, days, equipment, and session length, then preview the week. The plan shows working sets, rep ranges, and rest. Track your reps and increase the load when you consistently reach the top of the range with good form.', source: 'app' };
+  }
+  const schedule = resolveWorkoutScheduleQuery(query);
+  return schedule ? { response: schedule, source: 'schedule' } : null;
 }
 
 /**
  * Local RAG Generation Fallback (Executes when offline or without API key)
  */
 export function generateLocalRagResponse(query, retrievedChunks) {
-  const norm = normalizeQuery(query);
-  const liveContext = buildLiveUserContext();
-
-  // Greetings, identity, and capabilities
-  const greetings = ['who are you', 'who r u', 'what can you do', 'hi', 'hello', 'hey', 'help', 'what are you', 'introduce yourself'];
-  if (greetings.some(g => norm === g || norm.startsWith(g + ' ') || norm.endsWith(' ' + g))) {
-    return `👋 **I am the IronLog AI Coach!**
-
-I am your dedicated hypertrophy and workout training companion, grounded directly in the IronLog app and your personal training data.
-
-Here is what I can help you with:
-• **Today's Workout**: Check your scheduled split (Push/Pull/Legs, Upper/Lower, Full Body), exercises, target sets, and reps.
-• **Progressive Overload**: Learn how IronLog calculates your next weight suggestions (+2.5 kg for compounds, +1 kg for isolations).
-• **Golden-Era Proportions**: Explore height-based circumference targets in the Body tab.
-• **Muscle Recovery**: See time-based recovery estimates across 11 muscle groups.
-• **Rest Timer & Audio**: Web Audio harmonic chime synthesis and mobile haptic vibration.
-• **Cloud Sync & Offline**: Supabase backup, pgvector semantic search, and offline logging.
-
-Ask me anything about your workouts, or tap one of the quick inquiry chips!`;
-  }
-
-  // Check dynamic schedule query (today, tomorrow, day after tomorrow, specific weekdays)
-  const scheduleAnswer = resolveWorkoutScheduleQuery(query);
-  if (scheduleAnswer) {
-    return scheduleAnswer;
-  }
-
-  // Synthesize answer directly from highest-ranking retrieved knowledge chunk
+  const direct = resolveAssistantReply(query);
+  if (direct) return direct.response;
   const primaryChunk = retrievedChunks[0];
-  const secondaryChunk = retrievedChunks[1];
-
-  let synthesized = `🧠 **${primaryChunk.title}**\n\n${primaryChunk.content}`;
-  if (secondaryChunk && secondaryChunk.id !== primaryChunk.id) {
-    synthesized += `\n\n---\n**Related: ${secondaryChunk.title}**\n${secondaryChunk.content.split('\n')[0]}`;
-  }
-
-  return synthesized;
+  return primaryChunk ? primaryChunk.content
+    : 'Try asking more specifically about an exercise, your workout plan, or a feature in IronLog.';
 }
 
 // -------------------------------------------------------------
@@ -875,13 +920,15 @@ Ask me anything about your workouts, or tap one of the quick inquiry chips!`;
 // -------------------------------------------------------------
 
 export function getChatCache() {
+  const empty = { version: CACHE_VERSION, entries: [] };
   try {
-    const raw = localStorage.getItem(chatStorageKey(CACHE_STORAGE_KEY));
-    if (!raw) return { version: 2, entries: [] };
-    const parsed = JSON.parse(raw);
-    return Array.isArray(parsed.entries) ? parsed : { version: 2, entries: [] };
-  } catch (err) {
-    return { version: 2, entries: [] };
+    const parsed = JSON.parse(localStorage.getItem(chatStorageKey(CACHE_STORAGE_KEY)));
+    if (parsed?.version !== CACHE_VERSION || !Array.isArray(parsed.entries)) return empty;
+    return { version: CACHE_VERSION, entries: parsed.entries.filter(entry =>
+      typeof entry?.originalQuery === 'string' && typeof entry.normQuery === 'string' &&
+      typeof entry.response === 'string' && Array.isArray(entry.tokens)) };
+  } catch {
+    return empty;
   }
 }
 
@@ -999,7 +1046,9 @@ export function getChatHistory() {
   try {
     const raw = sessionStorage.getItem(chatStorageKey(HISTORY_STORAGE_KEY));
     if (!raw) return [];
-    return JSON.parse(raw);
+    const history = JSON.parse(raw);
+    if (!Array.isArray(history)) return [];
+    return history.filter(msg => typeof msg?.text === 'string' && ['user', 'bot'].includes(msg.sender)).slice(-40);
   } catch (e) {
     return [];
   }
@@ -1037,7 +1086,7 @@ I am your dedicated **IronLog RAG AI Coach**, strictly specialized in:
 // -------------------------------------------------------------
 
 export async function askChatbot(query) {
-  const trimmed = (query || '').trim();
+  const trimmed = typeof query === 'string' ? query.trim() : '';
   if (!trimmed) {
     return {
       response: 'Please enter a question about IronLog or your workout.',
@@ -1046,6 +1095,9 @@ export async function askChatbot(query) {
       inScope: true,
       source: 'none'
     };
+  }
+  if (trimmed.length > MAX_QUESTION_LENGTH) {
+    return { response: `Please keep your question to ${MAX_QUESTION_LENGTH} characters or fewer.`, cached: false, hits: 0, source: 'none' };
   }
 
   // 1. Strict Scope Filter
@@ -1074,33 +1126,8 @@ export async function askChatbot(query) {
     };
   }
 
-  // 2. Immediate Identity & Greeting check
-  const normQ = normalizeQuery(trimmed);
-  const greetings = ['who are you', 'who r u', 'what can you do', 'hi', 'hello', 'hey', 'help', 'what are you', 'introduce yourself'];
-  if (greetings.some(g => normQ === g || normQ.startsWith(g + ' ') || normQ.endsWith(' ' + g))) {
-    return {
-      response: `👋 **I am the IronLog AI Coach!**
-
-I am your dedicated hypertrophy and workout training companion, grounded directly in the IronLog app and your personal training data.
-
-Here is what I can help you with:
-• **Today's Workout**: Check your scheduled split (Push/Pull/Legs, Upper/Lower, Full Body), exercises, target sets, and reps.
-• **Progressive Overload**: Use your previous logged weight to plan your next set.
-• **Golden-Era Proportions**: Explore height-based circumference targets in the Body tab.
-• **Muscle Recovery**: See time-based recovery estimates across 11 muscle groups.
-• **Rest Timer & Audio**: Web Audio harmonic chime synthesis and mobile haptic vibration.
-• **Cloud Sync & Offline**: Supabase backup, pgvector semantic search, and offline logging.
-
-Ask me anything about your training, or tap one of the suggestion chips!`,
-      cached: false,
-      hits: 1,
-      inScope: true,
-      source: 'intro'
-    };
-  }
-
-  const schedule = resolveWorkoutScheduleQuery(trimmed);
-  if (schedule) return { response: schedule, cached: false, hits: 1, inScope: true, source: 'schedule' };
+  const direct = resolveAssistantReply(trimmed);
+  if (direct) return { ...direct, cached: false, hits: 1, inScope: true };
 
   const owner = getLocalAccount();
   const aiConfig = getAiConfig();
@@ -1124,8 +1151,6 @@ Ask me anything about your training, or tap one of the suggestion chips!`,
     ? await retrieveHybridChunks(trimmed, aiConfig.apiKey, aiConfig.provider, 3)
     : { chunks: retrieveRagChunks(trimmed), source: 'local-bm25' };
   const retrievedChunks = retrievalResult.chunks;
-  const userContext = buildLiveUserContext();
-  const ragPrompt = buildRagPrompt(trimmed, retrievedChunks, userContext);
 
   // 4. Generation Step: Cloud LLM or Local RAG Engine
   let generatedResponse = '';
@@ -1133,11 +1158,12 @@ Ask me anything about your training, or tap one of the suggestion chips!`,
 
   if (useCloud && owner === getLocalAccount()) {
     try {
+      const ragPrompt = buildRagPrompt(trimmed, retrievedChunks, buildLiveUserContext());
       generatedResponse = await callCloudLlm(ragPrompt, aiConfig);
       source = `llm-${aiConfig.provider}+${retrievalResult.source}`;
     } catch (llmErr) {
       console.warn('Cloud LLM call failed, falling back to Local RAG:', llmErr.message);
-      generatedResponse = generateLocalRagResponse(trimmed, retrievedChunks);
+      generatedResponse = generateLocalRagResponse(trimmed, retrieveRagChunks(trimmed));
       source = `rag-fallback+${retrievalResult.source}`;
     }
   } else {
@@ -1184,10 +1210,8 @@ export function toggleChat(forceState = null) {
     drawer.classList.add('open');
     if (fab) fab.classList.add('active');
     renderMessagesList();
-    setTimeout(() => {
-      const input = document.getElementById('chat-input-field');
-      if (isChatOpen && input) input.focus();
-    }, 150);
+    document.getElementById('chat-input-field')?.focus({ preventScroll: true });
+    scrollChatToBottom();
   } else {
     drawer.classList.remove('open');
     if (fab) fab.classList.remove('active');
@@ -1198,6 +1222,8 @@ let pendingAnswer = null;
 
 export function refreshChatForAccount() {
   pendingAnswer = null;
+  const input = document.getElementById('chat-input-field');
+  if (input) input.value = '';
   toggleChat(false);
   renderMessagesList();
 }
@@ -1215,8 +1241,8 @@ export async function sendChatMessage(customText = null) {
   history.push({ sender: 'user', text: query, timestamp: Date.now() });
   saveChatHistory(history);
   renderMessagesList();
+  if (customText) inputEl?.focus({ preventScroll: true });
   scrollChatToBottom();
-  showTypingIndicator();
 
   let result;
   try {
@@ -1226,16 +1252,12 @@ export async function sendChatMessage(customText = null) {
   }
   if (pendingAnswer !== answer) return;
   pendingAnswer = null;
-  removeTypingIndicator();
 
   const botMsg = {
     sender: 'bot',
     text: result.response,
-    cached: result.cached,
-    hits: result.hits,
-    similarity: result.similarity,
     source: result.source,
-    inScope: result.inScope,
+    exerciseId: result.exerciseId,
     timestamp: Date.now()
   };
 
@@ -1248,11 +1270,13 @@ export async function sendChatMessage(customText = null) {
 function renderMessagesList() {
   const container = document.getElementById('chat-messages-container');
   if (!container) return;
+  document.getElementById('chat-send').disabled = Boolean(pendingAnswer);
+  document.getElementById('chat-status').textContent = pendingAnswer ? 'Working on your answer…' : '';
 
   const history = getChatHistory();
   if (history.length === 0) {
     const aiConfig = getAiConfig();
-    const mode = aiConfig.apiKey ? `Connected to ${escapeHtml(aiConfig.provider)}` : 'Works offline';
+    const mode = aiConfig.apiKey ? 'Cloud answers enabled' : 'Works offline';
 
     container.innerHTML = `
       <div class="chat-welcome">
@@ -1262,8 +1286,8 @@ function renderMessagesList() {
         <div class="chat-suggestions-grid">
           <button class="chat-chip" onclick="IronLogChat.askQuick('What is my workout today?')">Today’s workout</button>
           <button class="chat-chip" onclick="IronLogChat.askQuick('How does progressive overload work?')">Progressive overload</button>
-          <button class="chat-chip" onclick="IronLogChat.askQuick('How does muscle recovery tracking work?')">Muscle recovery</button>
-          <button class="chat-chip" onclick="IronLogChat.askQuick('How does cloud sync work?')">Cloud backup</button>
+          <button class="chat-chip" onclick="IronLogChat.askQuick('Where are the exercise videos?')">Exercise videos</button>
+          <button class="chat-chip" onclick="IronLogChat.askQuick('What was my last workout?')">Last workout</button>
         </div>
       </div>
     `;
@@ -1281,11 +1305,9 @@ function renderMessagesList() {
         </div>
       `;
     } else {
-      const cacheTag = msg.cached
-        ? `<div class="chat-cache-tag" title="Loaded instantly from similarity cache (${msg.hits} total requests)">⚡ Cached (${msg.hits}x)</div>`
-        : msg.source && msg.source.startsWith('llm-')
-          ? `<div class="chat-cache-tag" style="color:#10b981;background:rgba(16,185,129,0.1)">✨ RAG AI Generation</div>`
-          : `<div class="chat-cache-tag" style="color:var(--mu);background:var(--cd-hover)">📖 RAG Retrieved</div>`;
+      const exerciseId = msg.exerciseId;
+      const guide = typeof exerciseId === 'string' &&
+        (Object.hasOwn(DEFAULT_EXERCISES, exerciseId) || Object.hasOwn(getState().customExercises, exerciseId));
 
       html += `
         <div class="chat-bubble-row bot">
@@ -1293,8 +1315,11 @@ function renderMessagesList() {
           <div class="chat-bubble-wrapper">
             <div class="chat-bubble bot">
               ${formatBotMessage(msg.text)}
+              ${guide ? `<button type="button" class="g sm chat-guide-btn" data-exercise-id="${escapeHtml(exerciseId)}"
+                onclick="IronLogChat.openExerciseGuide(this.dataset.exerciseId)">Open exercise guide</button>` : ''}
             </div>
-            ${cacheTag}
+            ${typeof msg.source === 'string' && msg.source.startsWith('rag-fallback')
+              ? '<p class="mu-sm chat-fallback">Cloud answer unavailable. Showing an offline answer.</p>' : ''}
           </div>
         </div>
       `;
@@ -1302,30 +1327,6 @@ function renderMessagesList() {
   }
 
   container.innerHTML = html;
-}
-
-function showTypingIndicator() {
-  const container = document.getElementById('chat-messages-container');
-  if (!container) return;
-  const existing = document.getElementById('chat-typing');
-  if (existing) return;
-
-  const typing = document.createElement('div');
-  typing.id = 'chat-typing';
-  typing.className = 'chat-bubble-row bot';
-  typing.innerHTML = `
-    <div class="chat-bot-avatar">${ICONS.bot || '🤖'}</div>
-    <div class="chat-bubble bot typing-dots">
-      <span></span><span></span><span></span>
-    </div>
-  `;
-  container.appendChild(typing);
-  scrollChatToBottom();
-}
-
-function removeTypingIndicator() {
-  const el = document.getElementById('chat-typing');
-  if (el) el.remove();
 }
 
 function scrollChatToBottom() {
@@ -1441,7 +1442,8 @@ export function mountChatWidget() {
       </div>
     </div>
 
-    <div id="chat-messages-container" class="chat-messages"></div>
+    <div id="chat-messages-container" class="chat-messages" role="log" aria-label="Messages"></div>
+    <p id="chat-status" class="mu-sm" role="status"></p>
 
     <div class="chat-input-area">
       <form onsubmit="event.preventDefault(); IronLogChat.send();" style="display:flex;gap:8px;width:100%">
@@ -1450,9 +1452,10 @@ export function mountChatWidget() {
           type="text" 
           aria-label="Ask about training"
           placeholder="Ask about training"
+          maxlength="${MAX_QUESTION_LENGTH}"
           autocomplete="off"
         >
-        <button type="submit" class="chat-send-btn" aria-label="Send question">
+        <button type="submit" class="chat-send-btn" id="chat-send" aria-label="Send question">
           ${ICONS.send || '➤'}
         </button>
       </form>
@@ -1470,6 +1473,10 @@ if (typeof window !== 'undefined') {
     toggle: () => toggleChat(),
     send: () => sendChatMessage(),
     askQuick: (q) => sendChatMessage(q),
+    openExerciseGuide: (id) => {
+      if (!Object.hasOwn(DEFAULT_EXERCISES, id) && !Object.hasOwn(getState().customExercises, id)) return;
+      window.IronLog.showExerciseGuide(id);
+    },
     openSettings: () => openAiConfigModal(),
     removeApiKey: () => {
       setAiConfig({ apiKey: '' });

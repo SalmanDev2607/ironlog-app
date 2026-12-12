@@ -4,6 +4,12 @@ December 10–12, 2026
 
 The production site is [IronLog on GitHub Pages](https://salmandev2607.github.io/ironlog-app/). The repository is [SalmanDev2607/ironlog-app](https://github.com/SalmanDev2607/ironlog-app). The configured personal SSH key authenticated as `SalmanDev2607`.
 
+## Training assistant
+
+- The assistant answers common exercise, plan, password reset, and video questions from IronLog’s own data. Exercise answers link to the guide. Questions about past workouts and body weight use the current training log and selected units.
+- Local answers work without an account or API key. If a configured cloud provider fails, the assistant shows the local answer and identifies the fallback. Chat history survives the update, and outdated cached answers are ignored.
+- The mobile launcher remains available during the rest timer. Automated checks cover question routing, log updates, malformed chat history, and the provider request format. Chrome checks cover the exercise guide, chat while resting, and recovery after a simulated provider error.
+
 ## Exercise video instructions
 
 - Every built-in exercise has a real demonstration in its guide. The library covers 93 exercises with 104 clips, including distinct instructions for pull-ups and chin-ups, lying and seated leg curls, and other equipment variations. Each clip credits the original creator and links to the original video. [Video catalog](js/exercise-videos.js)
