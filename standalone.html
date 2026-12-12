@@ -808,6 +808,7 @@ th {
 .chat-messages {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   padding: 14px;
   display: flex;
   flex-direction: column;
@@ -4574,7 +4575,7 @@ function initSync(onUpdateCallback) {
 
 
 const CACHE_STORAGE_KEY = 'il_chatbot_cache_v5';
-const CACHE_VERSION = 3;
+const CACHE_VERSION = 4;
 const HISTORY_STORAGE_KEY = 'il_chatbot_history_v5';
 const AI_CONFIG_STORAGE_KEY = 'il_ai_config_v2';
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
@@ -4736,8 +4737,9 @@ const SCOPE_KEYWORDS = [
 ];
 
 const CHAT_INTRO = 'I’m the **IronLog AI Coach**. Ask me about today’s workout, exercise form and videos, hypertrophy, or your training log.';
-const CHAT_GREETINGS = new Set(['hi', 'hello', 'hey', 'good morning', 'good afternoon', 'good evening',
-  'who are you', 'who r u', 'what are you', 'what can you do', 'help', 'introduce yourself']);
+const CHAT_GREETING = /^(hi|hello|hey|yo|sup|wassup|whassup|wazzup|what s up|whats up|what up|good morning|good afternoon|good evening)( (there|coach|iron ?log|bro))?$/;
+const CHAT_INTRO_QUESTIONS = new Set(['who are you', 'who r u', 'what are you', 'what can you do',
+  'what can you help me with', 'help', 'introduce yourself']);
 const CHAT_THANKS = new Set(['thanks', 'thank you', 'thanks a lot', 'thank you so much']);
 const EXERCISE_ALIASES = {
   bp: ['bench press', 'flat bench press', 'barbell bench'],
@@ -4761,6 +4763,13 @@ function normalizeQuery(text) {
     .replace(/[^\w\s]/g, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function normalizeScheduleWording(normalized) {
+  return normalized
+    .replace(/\b(todays?|2day|tdys?|tdays?)\b(?: s\b)?/g, 'today')
+    .replace(/\b(tomorrows?|tomorows?|tommorrows?|tommrows?|tmrws?)\b(?: s\b)?/g, 'tomorrow')
+    .replace(/\b(?:work out|wrkout)(s?)\b/g, 'workout$1');
 }
 
 function extractKeywords(text) {
@@ -4907,7 +4916,7 @@ function calculateLevenshteinRatio(s1, s2) {
 
 function isQueryInScope(query) {
   if (!query || typeof query !== 'string') return false;
-  const norm = normalizeQuery(query);
+  const norm = normalizeScheduleWording(normalizeQuery(query));
   if (!norm) return false;
 
   // 1. Check explicit off-topic triggers
@@ -4921,7 +4930,7 @@ function isQueryInScope(query) {
   }
 
   // 2. Greetings
-  if (CHAT_GREETINGS.has(norm) || CHAT_THANKS.has(norm)) return true;
+  if (CHAT_GREETING.test(norm) || CHAT_INTRO_QUESTIONS.has(norm) || CHAT_THANKS.has(norm)) return true;
 
   // 3. Check explicit scope keywords with word boundaries
   for (const kw of SCOPE_KEYWORDS) {
@@ -5337,7 +5346,7 @@ function validateAiEndpoint(endpoint) {
  * Dynamically resolves workout schedule queries (today, tomorrow, day after tomorrow, specific weekdays)
  */
 function resolveWorkoutScheduleQuery(query, date = new Date()) {
-  const norm = normalizeQuery(query);
+  const norm = normalizeScheduleWording(normalizeQuery(query));
   if (!/\b(workouts?|routines?|splits?|schedule|train|exercises?|movements?|plan)\b/.test(norm)) return null;
   if (/\b(change|switch|swap|choose|edit|override|skip|add|create|build|finish|log|logged|completed)\b/.test(norm)) return null;
   const state = getState();
@@ -5346,7 +5355,7 @@ function resolveWorkoutScheduleQuery(query, date = new Date()) {
   if (/day after tomorrow|in 2 days|2 days from now/.test(norm)) {
     target = dateWithOffset(date, 2);
     label = `The Day After Tomorrow (${target.toLocaleDateString(undefined, { weekday: 'long' })})`;
-  } else if (/tomorrow|tommrow|tomorow|tmrw/.test(norm)) {
+  } else if (/\btomorrow\b/.test(norm)) {
     target = dateWithOffset(date, 1);
     label = `Tomorrow (${target.toLocaleDateString(undefined, { weekday: 'long' })})`;
   } else if (!/\b(today|current)\b/.test(norm)) {
@@ -5371,10 +5380,17 @@ function resolveWorkoutScheduleQuery(query, date = new Date()) {
   const mods = state.x?.d === (active?.d || getTodayDate(target)) ? state.x : null;
   const logged = new Set(active?.sets?.map(set => set.ex));
   const exercises = [...new Set([...planned, ...(mods?.add || []), ...logged])].filter(id => !mods?.rm.includes(id) || logged.has(id));
+  const measurements = state.p ? getLatestMeasurements(state) : null;
   const details = exercises.map(id => {
-    const name = state.customExercises[id]?.name || DEFAULT_EXERCISES[id]?.name || id;
+    const exercise = state.customExercises[id] || DEFAULT_EXERCISES[id];
+    const name = exercise?.name || id;
     const prescription = session?.targets?.[id];
-    if (!prescription) return `• **${name}**`;
+    if (!prescription) {
+      if (!state.p || !exercise) return `• **${name}**`;
+      const sets = getTargetSets(exercise.primary, state, measurements);
+      const reps = state.p.g === 'f' ? '8–15' : '6–12';
+      return `• **${name}** · ${sets} sets of ${reps}`;
+    }
     const range = prescription.min === prescription.max ? prescription.min : `${prescription.min}–${prescription.max}`;
     return `• **${name}** · ${prescription.sets} sets of ${range} · ${prescription.rest}s rest`;
   });
@@ -5400,8 +5416,9 @@ function findExerciseInQuestion(normalized) {
 }
 
 function resolveAssistantReply(query) {
-  const norm = normalizeQuery(query);
-  if (CHAT_GREETINGS.has(norm)) return { response: CHAT_INTRO, source: 'intro' };
+  const norm = normalizeScheduleWording(normalizeQuery(query));
+  if (CHAT_GREETING.test(norm)) return { response: 'Hey! How’s training going?', source: 'greeting' };
+  if (CHAT_INTRO_QUESTIONS.has(norm)) return { response: CHAT_INTRO, source: 'intro' };
   if (CHAT_THANKS.has(norm)) return { response: 'You’re welcome!', source: 'intro' };
 
   if (/\b(password|reset link)\b/.test(norm)) {
@@ -5624,17 +5641,7 @@ function clearChatHistory() {
 }
 
 function getOutOfScopeResponse() {
-  return `⚠️ **I can only answer questions related to IronLog and your gym training.**
-
-I am your dedicated **IronLog RAG AI Coach**, strictly specialized in:
-• Today's workout splits, sets, and reps
-• Progressive overload and weight progression
-• Golden-Era aesthetic proportions and measurements
-• Muscle recovery tracking and anatomical maps
-• Rest timer, audio chimes, and haptics
-• Supabase cloud sync, offline storage, and app features
-
-*Please ask a question about IronLog or your training!*`;
+  return 'I can help with IronLog and gym training. Try asking about your next workout, an exercise, or your training log.';
 }
 
 // -------------------------------------------------------------

@@ -136,8 +136,7 @@ async function runTests() {
     global.localStorage.clear();
     const res = await chatbot.askChatbot('What is the capital of France?');
     assert.strictEqual(res.inScope, false);
-    assert.match(res.response, /strictly/i);
-    assert.match(res.response, /IronLog/);
+    assert.match(res.response, /I can help with IronLog and gym training/);
   });
 
   // 6. Caching: Exact Question Cache Hit
@@ -279,6 +278,40 @@ async function runTests() {
     assert.match(result.response, /demonstration/i);
     assert.strictEqual((await chatbot.askChatbot('How do I do a dumbbell RDL?')).exerciseId, 'db_rdl');
     assert.strictEqual((await chatbot.askChatbot('Show me push-ups')).exerciseId, 'pu');
+  });
+
+  await testAsync('casual greetings get a short reply without swallowing a question', async () => {
+    for (const prompt of ['hi', 'HI', 'Wassup', "What's up, coach?", 'sup']) {
+      const reply = await chatbot.askChatbot(prompt);
+      assert.strictEqual(reply.source, 'greeting', prompt);
+      assert.match(reply.response, /Hey!/);
+    }
+    assert.strictEqual((await chatbot.askChatbot('who are you')).source, 'intro');
+    assert.strictEqual((await chatbot.askChatbot('Wassup, how do I do push-ups?')).exerciseId, 'pu');
+    assert.strictEqual((await chatbot.askChatbot('Wassup, what is the capital of France?')).inScope, false);
+  });
+
+  await testAsync('informal schedule questions use the selected routine and current targets', async () => {
+    const { getState, getTodayDate, loadState } = await import('../js/state.js');
+    const state = getState();
+    state.p = { g: 'm', a: 28, l: 'b', h: 178, w: 75, pri: [] };
+    state.ov = { d: getTodayDate(), i: 5 };
+    try {
+      for (const prompt of ['wht is todays workout', "what's today's workout", '2day wrkout', 'what is todays work out']) {
+        const reply = await chatbot.askChatbot(prompt);
+        assert.strictEqual(reply.source, 'schedule', prompt);
+        assert.match(reply.response, /Legs B/);
+        assert.match(reply.response, /Leg Press.*3 sets of 6–12/);
+        assert.match(reply.response, /Barbell Hip Thrust/);
+      }
+      state.ov.i = -1;
+      assert.match((await chatbot.askChatbot('wht is todays workout')).response, /Rest Day/);
+      const saturday = new Date(2026, 11, 12, 12);
+      assert.match(chatbot.resolveWorkoutScheduleQuery('tomorrows workout', saturday), /Tomorrow.*Rest Day/);
+      assert.match(chatbot.resolveWorkoutScheduleQuery('workout in 2 days', saturday), /The Day After Tomorrow/);
+    } finally {
+      loadState();
+    }
   });
 
   await testAsync('common app questions point to the right screens and actions', async () => {

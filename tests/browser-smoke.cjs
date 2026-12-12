@@ -99,6 +99,20 @@ window.supabase = {
     assert.equal(await page.getByRole('button', { name: 'Settings', exact: true }).count(), 0);
     await page.getByRole('button', { name: 'Use my own plan' }).click();
     await page.getByRole('heading', { name: 'Choose a workout' }).waitFor();
+    await page.locator('#workoutPlan').selectOption({ label: 'Legs B' });
+    await page.getByRole('heading', { name: 'Legs B' }).waitFor();
+    const assistantButton = page.getByRole('button', { name: 'Open training assistant', exact: true });
+    const assistant = page.getByRole('region', { name: 'Training assistant' });
+    const question = assistant.getByRole('textbox', { name: 'Ask about training' });
+    await assistantButton.click();
+    await question.fill('Wassup');
+    await question.press('Enter');
+    await assistant.getByRole('log').getByText('Hey! How’s training going?').waitFor();
+    await question.fill('wht is todays workout');
+    await question.press('Enter');
+    await assistant.getByRole('log').getByText(/Today's Scheduled Routine: Legs B/).waitFor();
+    await assistant.getByRole('log').getByText(/Leg Press.*3 sets of 6–12/).waitFor();
+    await assistant.getByRole('button', { name: 'Close assistant' }).click();
     await page.locator('#workoutPlan').selectOption('4');
     await page.getByRole('button', { name: 'Start workout' }).click();
     await page.getByRole('button', { name: 'Guide', exact: true }).first().click();
@@ -112,9 +126,7 @@ window.supabase = {
     await page.getByText('× 8 reps').first().waitFor();
     await page.getByRole('button', { name: 'Pause rest timer' }).click();
     await page.getByRole('button', { name: 'Resume rest timer' }).waitFor();
-    const assistantButton = page.getByRole('button', { name: 'Open training assistant', exact: true });
     await assistantButton.click();
-    const assistant = page.getByRole('region', { name: 'Training assistant' });
     await assistant.getByRole('button', { name: 'Close assistant' }).click();
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
 
@@ -179,7 +191,6 @@ window.supabase = {
     assert.equal(await exerciseGuide.getByRole('link', { name: 'Watch on YouTube' }).count(), 0);
     await exerciseGuide.getByRole('button', { name: 'Got it' }).click();
 
-    const question = assistant.getByRole('textbox', { name: 'Ask about training' });
     const send = assistant.getByRole('button', { name: 'Send question' });
     await assistantButton.click();
     await question.fill('Hi, how do I do a Romanian deadlift?');

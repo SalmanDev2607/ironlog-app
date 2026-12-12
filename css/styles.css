@@ -789,6 +789,7 @@ th {
 .chat-messages {
   flex: 1;
   overflow-y: auto;
+  overscroll-behavior-y: contain;
   padding: 14px;
   display: flex;
   flex-direction: column;

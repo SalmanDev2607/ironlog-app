@@ -9,6 +9,7 @@ The production site is [IronLog on GitHub Pages](https://salmandev2607.github.io
 - The assistant answers common exercise, plan, password reset, and video questions from IronLog’s own data. Exercise answers link to the guide. Questions about past workouts and body weight use the current training log and selected units.
 - Local answers work without an account or API key. If a configured cloud provider fails, the assistant shows the local answer and identifies the fallback. Chat history survives the update, and outdated cached answers are ignored.
 - The mobile launcher remains available during the rest timer. Automated checks cover question routing, log updates, malformed chat history, and the provider request format. Chrome checks cover the exercise guide, chat while resting, and recovery after a simulated provider error.
+- Casual greetings such as “Wassup” get a short reply. Informal questions such as “wht is todays workout” read the current routine and its training targets. Scrolling the conversation stays inside the assistant.
 
 ## Exercise video instructions
 
