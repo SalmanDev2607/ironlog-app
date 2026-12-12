@@ -16,6 +16,7 @@ import {
   calculateBarbellLoad,
   getLatestMeasurements
 } from './exercises.js';
+import { EXERCISE_VIDEOS, isExerciseVideoId, parseExerciseVideoUrl } from './exercise-videos.js';
 import {
   DEFAULT_PLAN, PLAN_EQUIPMENT, PLAN_GOALS, PLAN_MINUTES,
   cleanPlanTargets, getPlanExerciseOptions, getPlanGoal, getPersonalizedWeek, getScheduledRoutineId, getTrainingSchedule, normalizePlan
@@ -259,7 +260,7 @@ document.addEventListener('keydown', event => {
   if (!$('md')?.classList.contains('show')) return;
   if (event.key === 'Escape') closeModal();
   if (event.key !== 'Tab') return;
-  const controls = [...modal.querySelectorAll('button, a[href], input, select, textarea, summary')]
+  const controls = [...modal.querySelectorAll('button, a[href], input, select, textarea, summary, iframe')]
     .filter(control => !control.disabled && control.getClientRects().length);
   const first = controls[0];
   const last = controls.at(-1);
@@ -329,6 +330,39 @@ function createLocalId(prefix) {
 function getAllExercises() {
   const state = getState();
   return { ...DEFAULT_EXERCISES, ...(state.customExercises || {}) };
+}
+
+function renderExerciseVideoGuide(exercise, id, isCustom) {
+  const videos = isCustom
+    ? (exercise.videoId ? [{ id: exercise.videoId }] : [])
+    : (EXERCISE_VIDEOS[id] || []);
+  if (!videos.length && !isCustom) return '';
+
+  const canEmbed = ['http:', 'https:'].includes(window.location.protocol);
+  return `
+    <section class="exercise-video-guide" aria-label="Video instructions">
+      <div class="r exercise-video-heading">
+        <h3>Video instructions</h3>
+        ${isCustom ? `<button type="button" class="g sm" onclick="IronLog.showExerciseVideoEditor(this.dataset.exerciseId)"
+          data-exercise-id="${escapeMarkup(id)}">${videos.length ? 'Edit video' : 'Add video'}</button>` : ''}
+      </div>
+      ${videos.map(video => `
+        <div class="exercise-video">
+          ${video.label || video.creator ? `<div class="exercise-video-credit">
+            ${video.label ? `<b>${escapeMarkup(video.label)}</b>` : ''}
+            ${video.creator ? `<span class="mu-sm">${escapeMarkup(video.creator)}</span>` : ''}
+          </div>` : ''}
+          <div class="r exercise-video-actions">
+            ${canEmbed ? `<button type="button" class="sm" data-video-id="${video.id}"
+              data-video-title="${escapeMarkup(video.label ? `${exercise.name} (${video.label})` : exercise.name)}"
+              ${video.label ? `aria-label="Play video for ${escapeMarkup(video.label)}"` : ''}
+              onclick="IronLog.playExerciseVideo(this)">Play video</button>` : ''}
+            <a href="https://www.youtube.com/watch?v=${video.id}" target="_blank" rel="noopener noreferrer"
+              ${video.label ? `aria-label="Watch on YouTube for ${escapeMarkup(video.label)}"` : ''}>Watch on YouTube</a>
+          </div>
+        </div>`).join('')}
+      <p class="mu-sm exercise-video-status" role="status">${videos.length && !navigator.onLine ? 'Connect to the internet to watch.' : ''}</p>
+    </section>`;
 }
 
 /**
@@ -2787,6 +2821,7 @@ window.IronLog = {
     const ex = getAllExercises()[exId];
     if (!ex) return;
     const state = getState();
+    const isCustom = Object.hasOwn(state.customExercises, exId);
     const target = currentTab === 'today' ? getTodayWorkout()?.[2]?.targets[exId] : null;
     const repRange = target ? formatRepRange(target) : (state.p?.g === 'f' ? '8–15' : '6–12');
 
@@ -2796,6 +2831,8 @@ window.IronLog = {
         <span class="t t-ac">Primary: ${ex.primary}</span>
         ${ex.secondary.length ? `<span class="t">Secondary: ${ex.secondary.join(', ')}</span>` : ''}
       </div>
+
+      ${renderExerciseVideoGuide(ex, exId, isCustom)}
 
       <h3 style="margin-top:14px">Execution Steps</h3>
       <ol style="padding-left:20px;line-height:1.6">
@@ -2812,6 +2849,64 @@ window.IronLog = {
       <button class="w" style="margin-top:16px" onclick="IronLog.closeModal()">Got it</button>
     `;
     openModal(content);
+  },
+
+  playExerciseVideo(button) {
+    const { videoId, videoTitle } = button.dataset;
+    const guide = button.closest('.exercise-video-guide');
+    if (!guide || !isExerciseVideoId(videoId)) return;
+    const status = guide.querySelector('[role="status"]');
+    if (!navigator.onLine) {
+      status.textContent = 'Connect to the internet to watch.';
+      return;
+    }
+    status.textContent = '';
+    const iframe = document.createElement('iframe');
+    iframe.className = 'exercise-video-player';
+    iframe.title = `Video demonstration for ${videoTitle}`;
+    iframe.referrerPolicy = 'strict-origin-when-cross-origin';
+    iframe.allow = 'autoplay; encrypted-media; fullscreen; picture-in-picture';
+    iframe.allowFullscreen = true;
+    iframe.src = `https://www.youtube-nocookie.com/embed/${videoId}?autoplay=1&rel=0`;
+    guide.querySelector('.exercise-video-player')?.remove();
+    button.closest('.exercise-video').after(iframe);
+  },
+
+  showExerciseVideoEditor(exId) {
+    const custom = getState().customExercises;
+    if (!Object.hasOwn(custom, exId)) return;
+    const exercise = custom[exId];
+    openModal(`
+      <h2>${exercise.videoId ? 'Edit' : 'Add'} exercise video</h2>
+      <p class="mu">${escapeMarkup(exercise.name)}</p>
+      <form data-exercise-id="${escapeMarkup(exId)}" onsubmit="event.preventDefault(); IronLog.saveExerciseVideo(this.dataset.exerciseId)">
+        <label for="customGuideVideo">YouTube video URL</label>
+        <input id="customGuideVideo" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=…"
+          value="${exercise.videoId ? `https://www.youtube.com/watch?v=${exercise.videoId}` : ''}" aria-describedby="customVideoHelp">
+        <p class="mu-sm" id="customVideoHelp">Use a video that demonstrates this exercise. Clear the URL to remove the video.</p>
+        <div class="data-actions dialog-actions">
+          <button type="submit">Save video</button>
+          <button type="button" class="g" onclick="IronLog.showExerciseGuide(this.form.dataset.exerciseId)">Back to guide</button>
+        </div>
+      </form>`);
+  },
+
+  saveExerciseVideo(exId) {
+    const custom = getState().customExercises;
+    if (!Object.hasOwn(custom, exId)) return;
+    const value = $('customGuideVideo').value.trim();
+    const videoId = parseExerciseVideoUrl(value);
+    if (value && !videoId) return showToast('Enter a YouTube video URL.');
+    const previous = custom[exId];
+    const exercise = { ...previous };
+    if (videoId) exercise.videoId = videoId;
+    else delete exercise.videoId;
+    custom[exId] = exercise;
+    if (!saveLocalChanges()) {
+      custom[exId] = previous;
+      return;
+    }
+    IronLog.showExerciseGuide(exId);
   },
 
   showAddCustomExerciseModal() {
@@ -2835,6 +2930,9 @@ window.IronLog = {
       <label for="ce_mistakes">Common Mistakes</label>
       <input id="ce_mistakes" placeholder="e.g. Swinging torso, cutting depth">
 
+      <label for="ce_video">YouTube video URL (optional)</label>
+      <input id="ce_video" type="url" inputmode="url" placeholder="https://www.youtube.com/watch?v=…">
+
       <button class="w" style="margin-top:16px" onclick="IronLog.saveCustomExercise()">
         Save Exercise
       </button>
@@ -2848,9 +2946,12 @@ window.IronLog = {
     const factor = Number($('ce_factor').value);
     const stepsRaw = $('ce_steps').value.trim();
     const mistakes = $('ce_mistakes').value.trim() || 'Rushing the reps.';
+    const videoUrl = $('ce_video').value.trim();
+    const videoId = parseExerciseVideoUrl(videoUrl);
 
     if (!name) return showToast('Please enter an exercise name.');
     if (!Number.isFinite(factor) || factor < 0 || factor > 5) return showToast('Enter a starting weight multiplier between 0 and 5.');
+    if (videoUrl && !videoId) return showToast('Enter a YouTube video URL.');
 
     const steps = stepsRaw ? stepsRaw.split(';').map(s => s.trim()).filter(Boolean) : ['Perform reps under full control.'];
     const exId = createLocalId('custom');
@@ -2865,8 +2966,12 @@ window.IronLog = {
       steps,
       mistakes
     };
+    if (videoId) state.customExercises[exId].videoId = videoId;
 
-    if (!saveLocalChanges()) return;
+    if (!saveLocalChanges()) {
+      delete state.customExercises[exId];
+      return;
+    }
     closeModal();
     showToast(`"${name}" added to exercise library.`);
     renderApp();

@@ -4,6 +4,13 @@ December 10–12, 2026
 
 The production site is [IronLog on GitHub Pages](https://salmandev2607.github.io/ironlog-app/). The repository is [SalmanDev2607/ironlog-app](https://github.com/SalmanDev2607/ironlog-app). The configured personal SSH key authenticated as `SalmanDev2607`.
 
+## Exercise video instructions
+
+- Every built-in exercise has a real demonstration in its guide. The library covers 93 exercises with 104 clips, including distinct instructions for pull-ups and chin-ups, lying and seated leg curls, and other equipment variations. Each clip credits the original creator and links to the original video. [Video catalog](js/exercise-videos.js)
+- Open a movement in **Exercises** or select **Guide** while training. YouTube loads when you choose to play a clip. Written instructions remain available offline, and the standalone HTML links directly to the original videos. [YouTube’s privacy-enhanced player](https://support.google.com/youtube/answer/171780)
+- Custom exercises can store a YouTube link. You can add, change, or remove it from the guide, and the link follows your custom exercise in backups and account sync.
+- Checks covered the 104 source links and their demonstration frames, catalog coverage, mobile Chrome, custom link persistence, offline guides, and playback of the bench press, push-up, and thigh-braced row clips.
+
 ## IronLog name and Google sign-in
 
 - The website, installed app, privacy page, standalone build, and export filenames use IronLog. The app uses the existing site address and storage keys so installed apps, saved logs, and cloud sessions can carry over.

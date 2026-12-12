@@ -23,6 +23,7 @@ Log workouts offline and optionally sign in to sync across devices. The app can 
 
 ### 📚 Comprehensive Exercise Library & Routine Splits
 - **93 categorized exercises:** Gym, dumbbell, and bodyweight movements across 11 muscle groups.
+- **Exercise videos:** Open any built-in exercise guide for a real demonstration. Select **Play video** to stream it or **Watch on YouTube** to open the original. Written form instructions are available offline. Add a YouTube URL when creating a custom exercise, or select **Add video** in its guide later.
 - **IronLog plans** — Choose your goal, experience, training days, equipment, session length, and exercises to leave out. Preview a full week, including exercise names, sets, reps, and rest, then select **Use this plan**. Open **Browse training plans** on Today to revisit your choice.
 - **15 Pre-Built Training Splits**:
   - Push / Pull / Legs (PPL A & B variations)

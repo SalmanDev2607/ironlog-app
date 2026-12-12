@@ -74,6 +74,11 @@ window.supabase = {
     const ctx = await browser.newContext(mobileContextOptions);
     await ctx.route('https://cdn.jsdelivr.net/**', route => route.abort());
     await ctx.route('https://fonts.googleapis.com/**', route => route.abort());
+    const videoRequests = [];
+    await ctx.route('https://www.youtube-nocookie.com/embed/**', route => {
+      videoRequests.push(route.request().url());
+      return route.fulfill({ contentType: 'text/html', body: '<p>Exercise video player</p>' });
+    });
     const page = await ctx.newPage();
     const errors = [];
     page.on('pageerror', err => errors.push(err.message));
@@ -96,6 +101,9 @@ window.supabase = {
     await page.getByRole('heading', { name: 'Choose a workout' }).waitFor();
     await page.locator('#workoutPlan').selectOption('4');
     await page.getByRole('button', { name: 'Start workout' }).click();
+    await page.getByRole('button', { name: 'Guide', exact: true }).first().click();
+    await page.getByRole('dialog').getByRole('heading', { name: 'Video instructions' }).waitFor();
+    await page.getByRole('dialog').getByRole('button', { name: 'Got it' }).click();
     const weight = page.locator('input[id^="w_"]').first();
     const reps = page.locator('input[id^="r_"]').first();
     await weight.fill('0');
@@ -129,12 +137,43 @@ window.supabase = {
     assert.equal(await page.getByRole('button', { name: 'all', exact: true }).getAttribute('aria-pressed'), 'true');
     await search.fill('push ups');
     await exerciseResults.getByText('Push-Ups', { exact: true }).waitFor();
+    await search.fill('chin ups');
+    await exerciseResults.getByText('Pull-Ups / Chin-Ups', { exact: true }).click();
+    const exerciseGuide = page.getByRole('dialog');
+    await exerciseGuide.getByRole('heading', { name: 'Video instructions' }).waitFor();
+    assert.deepEqual(videoRequests, []);
+    const player = exerciseGuide.locator('iframe.exercise-video-player');
+    assert.equal(await player.count(), 0);
+    await exerciseGuide.getByRole('button', { name: 'Play video for Overhand pull-up' }).click();
+    await page.frameLocator('iframe.exercise-video-player').getByText('Exercise video player').waitFor();
+    assert.match(await player.getAttribute('src'), /eGo4IYlbE5g/);
+    await exerciseGuide.getByRole('button', { name: 'Play video for Underhand chin-up' }).click();
+    await page.frameLocator('iframe.exercise-video-player').getByText('Exercise video player').waitFor();
+    assert.equal(await player.count(), 1);
+    assert.match(await player.getAttribute('src'), /e1YSApl-QcM/);
+    assert.match(await exerciseGuide.getByRole('link', { name: 'Watch on YouTube for Underhand chin-up' })
+      .getAttribute('href'), /e1YSApl-QcM$/);
+    assert.ok((await player.boundingBox()).height >= 200);
+    assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
+    await exerciseGuide.getByRole('button', { name: 'Got it' }).click();
+    assert.equal(await page.locator('iframe.exercise-video-player').count(), 0);
     await page.getByRole('button', { name: 'Add exercise' }).click();
     await page.getByLabel('Exercise Name').fill('<b>Custom lift</b>');
+    await page.getByLabel('YouTube video URL').fill('https://youtu.be/lWFknlOTbyM');
     await page.getByRole('button', { name: 'Save Exercise' }).click();
+    await page.reload();
+    await page.getByRole('button', { name: 'Exercises', exact: true }).click();
     await search.fill('custom lift');
     await page.getByText('<b>Custom lift</b>', { exact: true }).waitFor();
     assert.equal(await page.locator('#exerciseResults b b').count(), 0);
+    await exerciseResults.getByText('<b>Custom lift</b>', { exact: true }).click();
+    assert.match(await exerciseGuide.getByRole('link', { name: 'Watch on YouTube' }).getAttribute('href'), /lWFknlOTbyM$/);
+    await exerciseGuide.getByRole('button', { name: 'Edit video' }).click();
+    await exerciseGuide.getByLabel('YouTube video URL').clear();
+    await exerciseGuide.getByRole('button', { name: 'Save video' }).click();
+    await exerciseGuide.getByRole('button', { name: 'Add video' }).waitFor();
+    assert.equal(await exerciseGuide.getByRole('link', { name: 'Watch on YouTube' }).count(), 0);
+    await exerciseGuide.getByRole('button', { name: 'Got it' }).click();
     await page.getByRole('button', { name: 'Settings', exact: true }).click();
     await page.emulateMedia({ colorScheme: 'dark' });
     await page.getByLabel('Display theme').selectOption('system');
@@ -153,10 +192,19 @@ window.supabase = {
     else await new Promise(resolve => srv.close(resolve));
     await page.goto(app + 'index.html?tab=progress');
     await page.getByRole('heading', { name: 'Workout History' }).waitFor();
+    await page.getByRole('button', { name: 'Exercises', exact: true }).click();
+    await search.fill('push ups');
+    await exerciseResults.getByText('Push-Ups', { exact: true }).click();
+    await exerciseGuide.getByRole('heading', { name: 'Execution Steps' }).waitFor();
+    // Browser network emulation does not always update the page's navigator.onLine.
+    await page.evaluate(() => Object.defineProperty(navigator, 'onLine', { get: () => false }));
+    await exerciseGuide.getByRole('button', { name: 'Play video' }).click();
+    await exerciseGuide.getByText('Connect to the internet to watch.').waitFor();
+    assert.equal(await player.count(), 0);
     assert.deepEqual(errors, []);
     await ctx.close();
     if (!srv.listening) await new Promise(resolve => srv.listen(port, '127.0.0.1', resolve));
-    console.log('PASS mobile workout, reload, bodyweight set, rest pause, exercise search, safe display, exports, and installed PWA offline startup');
+    console.log('PASS mobile workout, rest timer, exercise search, demo playback controls, custom videos, exports, and offline guides');
 
     const workoutContext = await browser.newContext(mobileContextOptions);
     await workoutContext.route('https://cdn.jsdelivr.net/**', route => route.abort());
@@ -412,6 +460,11 @@ window.supabase = {
     await file.getByRole('combobox', { name: 'Add an exercise' }).selectOption('bp');
     await file.getByRole('heading', { name: 'Barbell Bench Press' }).waitFor();
     await file.getByRole('button', { name: 'Finish Workout' }).waitFor();
+    await file.getByRole('button', { name: 'Guide', exact: true }).click();
+    const fileGuide = file.getByRole('dialog');
+    await fileGuide.getByRole('heading', { name: 'Execution Steps' }).waitFor();
+    assert.match(await fileGuide.getByRole('link', { name: 'Watch on YouTube' }).getAttribute('href'), /lWFknlOTbyM$/);
+    assert.equal(await fileGuide.getByRole('button', { name: 'Play video' }).count(), 0);
     assert.deepEqual(fileErrors, []);
     await standalone.close();
     console.log('PASS offline standalone file opens and starts a workout');

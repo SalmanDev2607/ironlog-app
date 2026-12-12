@@ -2,6 +2,7 @@
 
 import { MEASUREMENT_KEYS, MUSCLE_GROUPS, MUSCLE_TO_MEASUREMENT, getMuscleScore, getLocalDate, getLatestMeasurements } from './exercises.js';
 import { normalizePlan, cleanPlanTargets } from './planner.js';
+import { isExerciseVideoId } from './exercise-videos.js';
 
 const STORAGE_KEY = 'il';
 const ACCOUNT_KEY = 'il.local-account';
@@ -37,6 +38,7 @@ let lastStoredJson = null;
 let storageError = null;
 
 export const SYNC_FIELDS = ['p', 'plan', 'u', 'wu', 'theme', 'restTimerDuration', 'soundEnabled', 'hapticsEnabled', 'pr', 'c', 'routineSchedule'];
+const SYNC_COLLECTIONS = ['w', 'm', 's', 'routines', 'customExercises'];
 const DEVICE_FIELDS = ['a', 'ov', 'x'];
 
 export function getTodayDate(date = new Date()) {
@@ -152,6 +154,7 @@ export function normalizeState(raw) {
         mistakes: typeof ex.mistakes === 'string' ? ex.mistakes : '',
         weightFactor: Number.isFinite(ex.weightFactor) && ex.weightFactor >= 0 ? ex.weightFactor : 0
       };
+      if (isExerciseVideoId(ex.videoId)) state.customExercises[id].videoId = ex.videoId;
     }
   }
   if (isRecord(raw.routines)) {
@@ -193,6 +196,7 @@ function isSyncKey(key) {
   const [type, date, field] = key.split(':');
   return SYNC_FIELDS.includes(key) || /^[wm]:\d{4}-\d{2}-\d{2}$/.test(key) ||
     (type === 'm' && validDate(date) && MEASUREMENT_KEYS.includes(field)) ||
+    (type === 'customExercises' && isExerciseId(date) && field === undefined) ||
     (key.startsWith('s:') && key.length < 240) || (key.startsWith('routines:') && isRoutineId(key.slice(9)));
 }
 
@@ -260,7 +264,7 @@ export function setOnSaveListener(fn) {
 }
 
 function syncCollection(state, key) {
-  if (key === 'routines') return new Map(Object.entries(state.routines));
+  if (key === 'routines' || key === 'customExercises') return new Map(Object.entries(state[key]));
   return new Map(state[key].map(entry => [key === 's' ? workoutKey(entry) : entry.d, entry]));
 }
 
@@ -301,7 +305,7 @@ function mergeCollection(local, remote, key, mergedClocks) {
       else mine.delete(id);
     }
   }
-  if (key === 'routines') return Object.fromEntries(mine);
+  if (key === 'routines' || key === 'customExercises') return Object.fromEntries(mine);
   const entries = [...mine.values()];
   return entries.sort(key === 's' ? compareWorkouts : (a, b) => a.d.localeCompare(b.d));
 }
@@ -317,8 +321,7 @@ export function mergeTrainingStates(local, remote) {
     const theirsAt = remote._sync[key] || 0;
     if (theirsAt > mineAt || (!mineAt && !theirsAt && local[key] === DEFAULT_STATE[key])) merged[key] = remote[key];
   }
-  for (const key of ['w', 'm', 's', 'routines']) merged[key] = mergeCollection(local, remote, key, merged._sync);
-  merged.customExercises = { ...remote.customExercises, ...local.customExercises };
+  for (const key of SYNC_COLLECTIONS) merged[key] = mergeCollection(local, remote, key, merged._sync);
   return merged;
 }
 
@@ -334,7 +337,7 @@ function stampLocalChanges() {
   for (const key of SYNC_FIELDS) {
     if (!sameStateValue(AppState[key], savedState[key])) stamp(key);
   }
-  for (const key of ['w', 'm', 's', 'routines']) {
+  for (const key of SYNC_COLLECTIONS) {
     const previous = syncCollection(savedState, key);
     const latest = syncCollection(AppState, key);
     for (const id of new Set([...previous.keys(), ...latest.keys()])) {

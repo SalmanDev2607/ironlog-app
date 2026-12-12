@@ -103,6 +103,25 @@ test('deleting a routine survives sync with an older device', async () => {
   assert.deepEqual(mergeStates(current, old).routines, {});
 });
 
+test('custom exercise video edits and removals sync with older devices', async () => {
+  const { getState, loadState, normalizeState, saveState } = await stateModule;
+  const { mergeStates } = await syncModule;
+  const id = 'custom_video_test';
+  const exercise = { name: 'Band row', primary: 'back' };
+  const older = normalizeState({ customExercises: { [id]: exercise } });
+  getState().customExercises[id] = { ...exercise, videoId: 'lJoozxC0Rns' };
+  assert.equal(saveState(), true);
+  const withVideo = structuredClone(loadState());
+  assert.equal(mergeStates(older, withVideo).customExercises[id].videoId, 'lJoozxC0Rns');
+  delete getState().customExercises[id].videoId;
+  assert.equal(saveState(), true);
+  const removed = loadState();
+  assert.equal(mergeStates(withVideo, removed).customExercises[id].videoId, undefined);
+  assert.equal(mergeStates(removed, withVideo).customExercises[id].name, exercise.name);
+  assert.equal(normalizeState({ customExercises: { [id]: { ...exercise, videoId: '<script>' } } })
+    .customExercises[id].videoId, undefined);
+});
+
 test('backup imports merge workouts, routine exercise ordering and notes into the current log', async () => {
   const { getState, importStateJson, normalizeState, saveState } = await stateModule;
   const workout = { d: '2026-12-06', n: 'Push A', start: 100, notes: 'Tempo felt good', sets: [{ ex: 'bp', w: 40, r: 8, type: 'warmup' }] };
