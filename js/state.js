@@ -91,8 +91,15 @@ function cleanWorkout(workout) {
 export function normalizeState(raw) {
   const state = structuredClone(DEFAULT_STATE);
   if (!isRecord(raw)) return state;
-  if (isRecord(raw.p) && positiveNumber(raw.p.h) && positiveNumber(raw.p.w)) {
-    state.p = { ...raw.p, pri: Array.isArray(raw.p.pri) ? raw.p.pri.filter(m => MUSCLE_GROUPS.includes(m)) : [] };
+  const profile = raw.p;
+  if (isRecord(profile) && (['b', 'i', 'a'].includes(profile.l) || (positiveNumber(profile.h) && positiveNumber(profile.w)))) {
+    state.p = {
+      ...profile,
+      a: positiveNumber(profile.a) ? profile.a : null,
+      h: positiveNumber(profile.h) ? profile.h : null,
+      w: positiveNumber(profile.w) ? profile.w : null,
+      pri: Array.isArray(profile.pri) ? profile.pri.filter(m => MUSCLE_GROUPS.includes(m)) : []
+    };
   }
   state.plan = normalizePlan(raw.plan);
   for (const key of ['w', 'm']) {
@@ -419,7 +426,7 @@ export function getLatestWeight() {
   if (AppState.w && AppState.w.length > 0) {
     return AppState.w[AppState.w.length - 1].w;
   }
-  return AppState.p ? AppState.p.w : 70;
+  return AppState.p?.w ?? null;
 }
 
 /**
@@ -464,6 +471,11 @@ export function parseLengthInput(inputVal, unit = AppState.u) {
  */
 export function updateProjection({ renewDate = false } = {}) {
   if (!AppState.p || !AppState.m.length) return;
+  const currentW = getLatestWeight();
+  if (currentW === null) {
+    AppState.pr = null;
+    return;
+  }
   const lastM = getLatestMeasurements(AppState);
 
   const baseGainRates = { b: 0.006, i: 0.003, a: 0.0015 };
@@ -495,7 +507,6 @@ export function updateProjection({ renewDate = false } = {}) {
     if (days >= 7) weightChangeForecast = (latest.w - first.w) / days * 30;
   }
 
-  const currentW = getLatestWeight();
   AppState.pr = {
     d: renewDate ? AppState.m.at(-1).d : (AppState.pr?.d || AppState.m.at(-1).d),
     e: expected,

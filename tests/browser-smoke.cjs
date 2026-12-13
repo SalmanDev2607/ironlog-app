@@ -95,10 +95,14 @@ window.supabase = {
     assert.match(await page.title(), /IronLog/);
     await page.locator('.welcome-photo').evaluate(image => image.decode());
     assert.deepEqual(guestAuthRequests, []);
-    await page.getByRole('button', { name: 'Continue on this device' }).click();
+    assert.equal(await page.getByLabel('Email address').count(), 0);
+    await page.getByRole('button', { name: 'Get started' }).click();
     assert.equal(await page.getByRole('button', { name: 'Settings', exact: true }).count(), 0);
+    assert.equal(await page.locator('.onboarding-card input, .onboarding-card select').count(), 0);
     await page.getByRole('button', { name: 'Use my own plan' }).click();
     await page.getByRole('heading', { name: 'Choose a workout' }).waitFor();
+    await page.getByText('No weight logged yet').waitFor();
+    assert.equal(await page.locator('#quickWeightInput').inputValue(), '');
     await page.locator('#workoutPlan').selectOption({ label: 'Legs B' });
     await page.getByRole('heading', { name: 'Legs B' }).waitFor();
     const assistantButton = page.getByRole('button', { name: 'Open training assistant', exact: true });
@@ -120,6 +124,8 @@ window.supabase = {
     await page.getByRole('dialog').getByRole('button', { name: 'Got it' }).click();
     const weight = page.locator('input[id^="w_"]').first();
     const reps = page.locator('input[id^="r_"]').first();
+    const [weightBox, repsBox] = await Promise.all([weight.boundingBox(), reps.boundingBox()]);
+    assert.ok(weightBox.width >= 42 && repsBox.width >= 42 && weightBox.x + weightBox.width < repsBox.x);
     await weight.fill('0');
     await reps.fill('8');
     await reps.press('Enter');
@@ -278,7 +284,7 @@ window.supabase = {
     const trainingErrors = [];
     training.on('pageerror', err => trainingErrors.push(err.message));
     await training.goto(app);
-    await training.getByRole('button', { name: 'Continue on this device' }).click();
+    await training.getByRole('button', { name: 'Get started' }).click();
     await training.getByRole('button', { name: 'Use my own plan' }).click();
     await training.getByRole('button', { name: 'My routines' }).click();
     const workoutDialog = training.getByRole('dialog');
@@ -393,22 +399,24 @@ window.supabase = {
     await personalContext.route('https://cdn.jsdelivr.net/**', route => route.abort());
     const personal = await personalContext.newPage();
     await personal.goto(app);
-    await personal.getByRole('button', { name: 'Continue on this device' }).click();
-    await personal.getByLabel('Primary Goal').selectOption('lose');
-    await personal.getByRole('button', { name: 'Preview my IronLog plan' }).click();
+    await personal.getByRole('button', { name: 'Get started' }).click();
+    await personal.getByRole('button', { name: 'Get a workout plan' }).click();
     const planDialog = personal.getByRole('dialog');
     await planDialog.getByRole('heading', { name: 'Your week at a glance' }).waitFor();
+    const weekday = await personal.evaluate(() => new Date().getDay());
+    assert.equal(await planDialog.locator(`input[name="trainingDay"][value="${weekday}"]`).isChecked(), true);
+    await planDialog.getByLabel('Training goal').selectOption('lose');
     const secondWorkout = planDialog.locator('#planPreviewDays details').nth(1);
-    await secondWorkout.locator('summary').click();
+    if (await secondWorkout.getAttribute('open') === null) await secondWorkout.locator('summary').click();
     await planDialog.getByLabel('Equipment').selectOption('bodyweight');
     await secondWorkout.getByText('Bodyweight Squat', { exact: true }).waitFor();
     assert.notEqual(await secondWorkout.getAttribute('open'), null);
     await planDialog.getByRole('button', { name: 'Cancel' }).click();
-    await personal.getByRole('heading', { name: 'Set up your training profile' }).waitFor();
-    await personal.getByRole('button', { name: 'Preview my IronLog plan' }).click();
+    await personal.getByRole('heading', { name: 'How do you want to train?' }).waitFor();
+    await personal.getByRole('button', { name: 'Get a workout plan' }).click();
+    await planDialog.getByLabel('Training goal').selectOption('lose');
     await planDialog.getByLabel('Equipment').selectOption('bodyweight');
     await planDialog.getByLabel('Time per workout').selectOption('30');
-    const weekday = await personal.evaluate(() => new Date().getDay());
     for (let value = 0; value < 7; value++) {
       const input = planDialog.locator(`input[name="trainingDay"][value="${value}"]`);
       if (await input.isChecked() !== (value === weekday)) await input.locator('..').click();
@@ -476,7 +484,13 @@ window.supabase = {
     await auth.getByRole('dialog').getByRole('alert').filter({ hasText: 'Enter a valid email address.' }).waitFor();
     await auth.getByRole('button', { name: /Back to Sign In/ }).click();
     console.log('PASS numeric autofill values are rejected by sign-in and password reset without calling Supabase');
+    async function openSignIn() {
+      if (!await auth.getByLabel('Email address').isVisible()) {
+        await auth.getByRole('button', { name: 'Sign in', exact: true }).click();
+      }
+    }
     async function signIn(email) {
+      await openSignIn();
       await auth.getByLabel('Email address').fill(email);
       await auth.getByLabel('Password', { exact: true }).fill('smoke-test');
       await auth.getByLabel('Password', { exact: true }).press('Enter');
@@ -488,6 +502,7 @@ window.supabase = {
     await auth.getByRole('button', { name: 'Settings', exact: true }).click();
     await auth.getByRole('button', { name: 'Sync now' }).click();
     await auth.getByRole('button', { name: 'Sign out' }).click();
+    await openSignIn();
     await auth.getByRole('button', { name: 'Forgot password?' }).click();
     const resetDialog = auth.getByRole('dialog');
     await resetDialog.getByLabel('Email address').fill('one@example.test');
@@ -495,7 +510,7 @@ window.supabase = {
     await resetDialog.getByText(/Check your email for a password reset link/).waitFor();
     await resetDialog.getByRole('button', { name: /Back to Sign In/ }).click();
     await signIn('two@example.test');
-    await auth.getByRole('heading', { name: 'Set up your training profile' }).waitFor();
+    await auth.getByRole('heading', { name: 'How do you want to train?' }).waitFor();
     await auth.getByRole('button', { name: 'Use my own plan' }).click();
     await auth.getByRole('button', { name: 'Settings', exact: true }).click();
     await auth.getByRole('button', { name: 'Sign out' }).click();
@@ -519,14 +534,21 @@ window.supabase = {
     file.on('pageerror', err => fileErrors.push(err.message));
     await file.goto('file://' + join(root, 'standalone.html'));
     await file.locator('.welcome-photo').evaluate(image => image.decode());
-    await file.getByRole('button', { name: 'Continue on this device' }).click();
+    await file.getByRole('button', { name: 'Get started' }).click();
     await file.getByRole('button', { name: 'Use my own plan' }).click();
     await file.getByRole('button', { name: 'Start empty workout' }).click();
-    await file.getByRole('combobox', { name: 'Add an exercise' }).selectOption('bp');
+    await file.getByRole('heading', { name: 'Add your first exercise' }).waitFor();
+    await file.getByRole('button', { name: 'Add exercise' }).click();
+    const fileGuide = file.getByRole('dialog');
+    const liftSearch = fileGuide.getByLabel('Search by name or muscle');
+    await liftSearch.fill('not-an-exercise');
+    await fileGuide.getByRole('status').getByText(/No exercises found/).waitFor();
+    await liftSearch.fill('bench press');
+    await fileGuide.getByText('Barbell Bench Press', { exact: true }).click();
     await file.getByRole('heading', { name: 'Barbell Bench Press' }).waitFor();
+    assert.equal(await file.locator('#w_bp').inputValue(), '');
     await file.getByRole('button', { name: 'Finish Workout' }).waitFor();
     await file.getByRole('button', { name: 'Guide', exact: true }).click();
-    const fileGuide = file.getByRole('dialog');
     await fileGuide.getByRole('heading', { name: 'Execution Steps' }).waitFor();
     assert.match(await fileGuide.getByRole('link', { name: 'Watch on YouTube' }).getAttribute('href'), /lWFknlOTbyM$/);
     assert.equal(await fileGuide.getByRole('button', { name: 'Play video' }).count(), 0);

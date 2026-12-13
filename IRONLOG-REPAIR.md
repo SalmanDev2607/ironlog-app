@@ -1,8 +1,15 @@
 # IronLog maintenance report
 
-December 10–12, 2026
+December 10–13, 2026
 
 The production site is [IronLog on GitHub Pages](https://salmandev2607.github.io/ironlog-app/). The repository is [SalmanDev2607/ironlog-app](https://github.com/SalmanDev2607/ironlog-app). The configured personal SSH key authenticated as `SalmanDev2607`.
+
+## Getting started and logging a workout
+
+- **Get started** opens two training choices. New users can preview an IronLog plan or choose their own workout from Today. Sign-in is available from the welcome screen and in the app.
+- Workout planning uses goal, experience, equipment, time, and training days. The suggested schedule for a new plan includes today, and users can change its days before saving. Age, height, and reference weight are optional profile details in Settings. A new account starts with an empty body-weight log.
+- Today keeps workout selection alongside the start button. An empty workout offers a searchable exercise picker, and the active workout puts set logging ahead of notes. Bodyweight exercises show added weight separately from the rep count.
+- Chrome checks covered both paths through saving a workout, account and recovery screens with a simulated auth service, and offline startup. The new screens passed automated accessibility checks at 320 px and desktop width.
 
 ## Training assistant
 

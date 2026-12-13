@@ -1,8 +1,8 @@
 // Deterministic workout planning for the offline app.
 import { DEFAULT_EXERCISES, getLocalDate, getScheduledWorkout } from './exercises.js';
 
-export const PLAN_EQUIPMENT = { gym: 'Full gym', dumbbells: 'Dumbbells', bodyweight: 'Bodyweight' };
-export const PLAN_GOALS = { gain: 'Build muscle', lose: 'Lose fat', both: 'Recomposition' };
+export const PLAN_EQUIPMENT = { gym: 'Full gym', dumbbells: 'Dumbbells', bodyweight: 'No equipment' };
+export const PLAN_GOALS = { gain: 'Build muscle', lose: 'Lose fat', both: 'Build muscle and lose fat' };
 export const PLAN_MINUTES = [20, 30, 45, 60, 75];
 export const DEFAULT_PLAN = { days: [1, 3, 5], equipment: 'gym', minutes: 45, avoid: [] };
 

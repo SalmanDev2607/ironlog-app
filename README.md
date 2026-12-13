@@ -6,6 +6,8 @@ An adaptive, progressive hypertrophy workout tracker and body aesthetic engine b
 
 Log workouts offline and optionally sign in to sync across devices. The app can be hosted as a static site.
 
+Select **Get started** to preview an IronLog plan or choose your own workout. You can start a blank workout and search for exercises as you go. Body details are optional in **Settings**, and **Sign in** enables cloud backup.
+
 🔗 **Live App**: [salmandev2607.github.io/ironlog-app](https://salmandev2607.github.io/ironlog-app)  
 📜 **Privacy Policy**: [salmandev2607.github.io/ironlog-app/privacy.html](https://salmandev2607.github.io/ironlog-app/privacy.html)
 

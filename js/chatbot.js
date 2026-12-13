@@ -604,7 +604,7 @@ export function buildLiveUserContext() {
     : 'No active workout currently running.';
 
   const profileInfo = state.p ? `
-- User Profile: Gender: ${state.p.g === 'm' ? 'Male' : state.p.g === 'f' ? 'Female' : 'Other'}, Age: ${state.p.a}, Height: ${state.p.h} cm, Target Weight: ${state.p.w} kg, Goal: ${state.p.o}, Experience: ${state.p.l === 'a' ? 'Advanced' : state.p.l === 'i' ? 'Intermediate' : 'Beginner'}
+- User Profile: Gender: ${state.p.g === 'm' ? 'Male' : state.p.g === 'f' ? 'Female' : 'Unspecified'}, Age: ${state.p.a ?? 'Unspecified'}, Height: ${state.p.h ? `${state.p.h} cm` : 'Unspecified'}, Target Weight: ${state.p.w ? `${state.p.w} kg` : 'Unspecified'}, Goal: ${state.p.o}, Experience: ${state.p.l === 'a' ? 'Advanced' : state.p.l === 'i' ? 'Intermediate' : 'Beginner'}
 - Priority Muscles: ${(state.p.pri || []).join(', ') || 'Standard balance'}
 ` : '- User Profile: Not yet completed.';
 
@@ -871,7 +871,7 @@ function resolveAssistantReply(query) {
     return { response: 'Open **Exercises → Add exercise**. Enter the name and primary muscle, then add form steps and a YouTube link if you have one. Select **Save Exercise**. You can add a video later from the exercise’s guide.', source: 'app' };
   }
   if (/\b(change|switch|choose|override|pick)\b.*\b(workout|routine|split)\b/.test(norm) && /\btoday\b/.test(norm)) {
-    return { response: 'On **Today**, open the **Today’s workout** selector under **Training plan**. Choose one of your routines, a built-in workout, or Rest Day. The selector is available between workouts.', source: 'app' };
+    return { response: 'On **Today**, find the **Change today’s workout** selector beside your current plan. If nothing is scheduled, look for **Pick a workout**. Choose a saved routine, a ready-made gym workout, or Rest Day.', source: 'app' };
   }
 
   const state = getState();

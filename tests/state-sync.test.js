@@ -31,6 +31,25 @@ test('legacy log migration keeps workout history, bodyweight sets, and partial m
   assert.equal(parseWeightInput('7kg'), null);
 });
 
+test('training can begin with a profile that has no age, height, or body-weight entry', async () => {
+  const { getLatestWeight, getState, loadState, saveState, updateProjection } = await stateModule;
+  getState().p = { g: 'o', a: null, h: null, w: null, o: 'gain', l: 'b', pri: [] };
+  getState().m = [{ d: '2026-12-12', v: { chest: 95 } }];
+  assert.equal(saveState(), true);
+
+  const state = loadState();
+  assert.equal(state.p.h, null);
+  assert.equal(getLatestWeight(), null);
+  assert.deepEqual(state.w, []);
+  updateProjection();
+  assert.equal(state.pr, null);
+
+  state.w = [{ d: '2026-12-12', w: 70 }];
+  updateProjection();
+  assert.equal(getLatestWeight(), 70);
+  assert.ok(state.pr.wt > 0);
+});
+
 test('first account claims a legacy log once and account changes isolate data', async () => {
   const { getState, saveState, switchLocalAccount, loadState } = await stateModule;
   getState().w.push({ d: '2026-12-08', w: 72 });

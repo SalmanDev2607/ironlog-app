@@ -58,18 +58,25 @@ async function linkFor(email, subject) {
       await page.goto(app);
       return page;
     }
+    async function openSignIn(page) {
+      if (!await page.getByLabel('Email address').isVisible()) {
+        await page.getByRole('button', { name: 'Sign in', exact: true }).click();
+      }
+    }
     async function credentials(page, username, password) {
+      await openSignIn(page);
       await page.getByLabel('Email address').fill(username);
       await page.getByLabel('Password', { exact: true }).fill(password);
       await page.locator('#auth_submit_btn').click();
     }
     async function register(page, username) {
+      await openSignIn(page);
       await page.locator('#tab_signup').click();
       await credentials(page, username, initial);
       await page.getByRole('status').filter({ hasText: 'Check your email' }).waitFor();
       const link = await linkFor(username, /confirm/i);
       await page.goto(link);
-      await page.getByRole('heading', { name: 'Set up your training profile' }).waitFor();
+      await page.getByRole('heading', { name: 'How do you want to train?' }).waitFor();
       assert.equal(new URL(page.url()).hash, '');
       await page.getByRole('button', { name: 'Use my own plan' }).click();
     }
@@ -124,6 +131,7 @@ async function linkFor(email, subject) {
     }
     await second.getByRole('button', { name: 'Settings', exact: true }).click();
     await second.getByRole('button', { name: 'Sign out' }).click();
+    await openSignIn(second);
     await second.getByRole('button', { name: 'Forgot password?' }).click();
     const dialog = second.getByRole('dialog');
     await dialog.getByLabel('Email address').fill(email);

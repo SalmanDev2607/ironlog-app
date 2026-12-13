@@ -150,7 +150,7 @@ export async function initApp() {
   if (!supportsCloudAuth()) return;
   const recovery = await handleRecoveryRedirect();
   if (recovery.error) {
-    if (!$('auth_error') && getState().p) IronLog.openAuthModal();
+    if (!$('auth_error')) await IronLog.openAuthModal();
     if ($('auth_error')) showFormError($('auth_error'), recovery.error);
     else showToast(recovery.error);
   } else if (recovery.isRecovery || await hasPendingRecovery()) {
@@ -485,7 +485,7 @@ function renderQuickWeightWidget(allowEarlierDate = false) {
       <div class="r sb">
         <div>
           <b>${allowEarlierDate ? 'Log body weight' : 'Today’s weight'} (${unit})</b>
-          <div class="mu-sm">Last: ${displayVal} ${unit}</div>
+          <div class="mu-sm">${state.w.length ? `Last logged ${displayVal} ${unit}` : 'No weight logged yet'}</div>
         </div>
       </div>
       <form class="weight-entry-form" autocomplete="off" onsubmit="event.preventDefault(); IronLog.saveQuickWeight()">
@@ -494,7 +494,7 @@ function renderQuickWeightWidget(allowEarlierDate = false) {
                  onchange="IronLog.fillWeightForDate(this.value)"></div>` : ''}
         <div class="r">
         <input id="quickWeightInput" aria-label="Body weight in ${unit}" type="number" min="0.01" step="any" inputmode="decimal" required
-               placeholder="${displayVal}" value="${todayEntry ? weightInputValue(todayEntry.w, unit) : ''}" style="flex:1">
+               placeholder="${todayEntry ? '' : 'Enter weight'}" value="${todayEntry ? weightInputValue(todayEntry.w, unit) : ''}" style="flex:1">
         <button type="submit">Save</button>
         </div>
       </form>
@@ -549,24 +549,18 @@ function renderAuthLandingView() {
     <section class="welcome">
       <header class="welcome-header">
         <div class="welcome-brand"><img src="./icons/icon.svg" alt="" width="38" height="38"><span>IronLog</span></div>
-        ${onlineApp ? '<a class="welcome-privacy" href="./privacy.html">Privacy policy</a>' : ''}
+        ${onlineApp ? '<button type="button" class="g" onclick="IronLog.openAuthModal()">Sign in</button>' : ''}
       </header>
-      <div class="welcome-layout ${onlineApp ? '' : 'welcome-local-only'}">
-        <section class="welcome-hero">
-          <img class="welcome-photo" src="./assets/barbell-hero.jpg" alt="" width="880" height="587" fetchpriority="high">
-          <div class="welcome-hero-content">
-            <h1>Plan your training.<br>Log every set.</h1>
-            <p>Build a routine, record lifts, and see your progress from one workout to the next.</p>
-            <button onclick="IronLog.enterAsGuest()">Continue on this device</button>
-            <p class="welcome-device-note">Start without an account. Your log is saved here.</p>
-          </div>
-        </section>
-        ${onlineApp ? `<section class="auth-card welcome-auth" id="landingAuth">
-          <h2>Save across devices</h2>
-          <p class="mu">Sign in or create an account to back up your training.</p>
-          ${renderAuthFields()}
-        </section>` : ''}
-      </div>
+      <section class="welcome-hero">
+        <img class="welcome-photo" src="./assets/barbell-hero.jpg" alt="" width="880" height="587" fetchpriority="high">
+        <div class="welcome-hero-content">
+          <h1>Plan your training.<br>Log every set.</h1>
+          <p>Find a workout that fits and see how to do each exercise.</p>
+          <button onclick="IronLog.enterAsGuest()">Get started</button>
+          <p class="welcome-device-note">Your training saves on this device. An account is optional.</p>
+        </div>
+      </section>
+      ${onlineApp ? '<footer class="welcome-footer"><a class="welcome-privacy" href="./privacy.html">Privacy policy</a></footer>' : ''}
     </section>
   `;
 }
@@ -577,80 +571,25 @@ function renderAuthLandingView() {
 function renderOnboardingView() {
   return `
     ${renderHeader({ setup: true })}
-    <div class="c onboarding-card">
-      <h2>Set up your training profile</h2>
-      <p class="mu">Tell IronLog what you’re training for, then choose how to plan your workouts.</p>
-      
-      <label for="ob_gender">Gender</label>
-      <select id="ob_gender">
-        <option value="m">Male (Target Golden Ratios)</option>
-        <option value="f">Female (Target Golden Ratios)</option>
-        <option value="o">Other</option>
-      </select>
-
-      <div class="gr">
-        <div>
-          <label for="ob_age">Age</label>
-          <input id="ob_age" type="number" value="26">
-        </div>
-        <div>
-          <label for="ob_height">Height (cm)</label>
-          <input id="ob_height" type="number" value="178">
-        </div>
-      </div>
-
-      <div class="gr">
-        <div>
-          <label for="ob_weight">Weight (kg)</label>
-          <input id="ob_weight" type="number" step="0.1" value="75">
-        </div>
-        <div>
-          <label for="ob_goal">Primary Goal</label>
-          <select id="ob_goal">
-            <option value="gain">Build Muscle</option>
-            <option value="lose">Lose Fat</option>
-            <option value="both">Recomposition</option>
-          </select>
-        </div>
-      </div>
-
-      <label for="ob_level">Experience Level</label>
-      <select id="ob_level">
-        <option value="b" selected>Beginner (&lt; 1 year lifting)</option>
-        <option value="i">Intermediate (1–3 years lifting)</option>
-        <option value="a">Advanced (3+ years lifting)</option>
-      </select>
-
-      <div class="plan-paths">
-        <section><h3>Get a plan from IronLog</h3><p class="mu-sm">Preview a weekly plan based on your goal, equipment, and available time.</p>
-          <button class="w" onclick="IronLog.openPlanSettings()">Preview my IronLog plan</button></section>
-        <section><h3>Follow your own plan</h3><p class="mu-sm">Build reusable routines and choose when to train.</p>
+    <section class="onboarding-card" aria-labelledby="onboardingTitle">
+      <h2 id="onboardingTitle" tabindex="-1">How do you want to train?</h2>
+      <div class="plan-paths onboarding-paths">
+        <section><h3>Get help planning</h3><p class="mu">Preview a week of workouts that fits your goal, equipment, and time.</p>
+          <button class="w" onclick="IronLog.openPlanSettings()">Get a workout plan</button></section>
+        <section><h3>Choose your own workout</h3><p class="mu">Pick a ready-made workout or add exercises as you go.</p>
           <button class="g w" onclick="IronLog.useOwnPlan()">Use my own plan</button></section>
       </div>
-    </div>
+    </section>
   `;
 }
 
 const PLAN_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const PLAN_WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
-function readOnboardingProfile() {
-  const a = Number($('ob_age').value);
-  const h = Number($('ob_height').value);
-  const w = Number($('ob_weight').value);
-  if (!validProfileNumbers(a, h, w)) return null;
-  return { g: $('ob_gender').value, a, h, w, o: $('ob_goal').value, l: $('ob_level').value, pri: [] };
-}
+const INITIAL_PROFILE = { g: 'o', a: null, h: null, w: null, o: 'gain', l: 'b', pri: [] };
 
 function renderPlanPreferences(plan) {
   return `
-    <fieldset class="plan-days">
-      <legend>Training days</legend>
-      <div class="plan-day-options">${PLAN_WEEK_ORDER.map(day => `
-        <label><input type="checkbox" name="trainingDay" value="${day}" ${plan.days.includes(day) ? 'checked' : ''}>
-          <span aria-hidden="true">${PLAN_WEEKDAYS[day].slice(0, 3)}</span><span class="plan-sr-only">${PLAN_WEEKDAYS[day]}</span>
-        </label>`).join('')}</div>
-    </fieldset>
     <div class="gr plan-preferences">
       <div><label for="planEquipment">Equipment</label>
         <select id="planEquipment">${Object.entries(PLAN_EQUIPMENT).map(([id, name]) =>
@@ -658,7 +597,14 @@ function renderPlanPreferences(plan) {
       <div><label for="planMinutes">Time per workout</label>
         <select id="planMinutes">${PLAN_MINUTES.map(minutes =>
           `<option value="${minutes}" ${plan.minutes === minutes ? 'selected' : ''}>${minutes} minutes</option>`).join('')}</select></div>
-    </div>`;
+    </div>
+    <fieldset class="plan-days">
+      <legend>Training days</legend>
+      <div class="plan-day-options">${PLAN_WEEK_ORDER.map(day => `
+        <label><input type="checkbox" name="trainingDay" value="${day}" ${plan.days.includes(day) ? 'checked' : ''}>
+          <span aria-hidden="true">${PLAN_WEEKDAYS[day].slice(0, 3)}</span><span class="plan-sr-only">${PLAN_WEEKDAYS[day]}</span>
+        </label>`).join('')}</div>
+    </fieldset>`;
 }
 
 function readPlanPreferences(form) {
@@ -702,6 +648,29 @@ function formatRepRange(target) {
   return target.min === target.max ? String(target.min) : `${target.min}–${target.max}`;
 }
 
+function renderWorkoutPicker(state, hasWorkout, date) {
+  const selected = state.ov?.d === date ? (state.ov.r || state.ov.i) : 'auto';
+  const routines = Object.entries(state.routines).sort(([, a], [, b]) => a.name.localeCompare(b.name));
+  const automaticLabel = state.plan?.source === 'own'
+    ? (routines.length ? 'My weekly schedule' : 'Choose a workout')
+    : state.plan ? 'My IronLog plan' : 'Usual weekly workout';
+  return `
+    <div class="workout-picker">
+      <div>
+        <label for="workoutPlan">${hasWorkout ? 'Change today’s workout' : 'Pick a workout'}</label>
+        <select id="workoutPlan" onchange="IronLog.setDayOverride(this.value)">
+          <option value="auto" ${selected === 'auto' ? 'selected' : ''}>${automaticLabel}</option>
+          ${routines.length ? `<optgroup label="My routines">${routines.map(([id, routine]) => `
+            <option value="${id}" ${selected === id ? 'selected' : ''}>${escapeMarkup(routine.name)}</option>`).join('')}</optgroup>` : ''}
+          <optgroup label="Ready-made gym workouts">${WORKOUT_SPLITS.map(([name], index) => `
+            <option value="${index}" ${selected === index ? 'selected' : ''}>${name}</option>`).join('')}</optgroup>
+          <option value="-1" ${selected === -1 ? 'selected' : ''}>Rest Day</option>
+        </select>
+      </div>
+      ${hasWorkout ? '' : '<button class="g" onclick="IronLog.checkinWorkout(true)">Start empty workout</button>'}
+    </div>`;
+}
+
 /**
  * VIEW: Today's Workout
  */
@@ -729,7 +698,7 @@ function renderTodayView() {
         <div class="r sb workout-hero-row">
           <div>
             <div class="workout-kicker">Workout in progress</div>
-            <h2>${escapeMarkup(state.a.n || todayWorkout?.[0] || 'Workout')}</h2>
+            <h2 tabindex="-1">${escapeMarkup(state.a.n || todayWorkout?.[0] || 'Workout')}</h2>
           </div>
           <button class="finish-workout" onclick="IronLog.checkoutWorkout()">
             Finish Workout
@@ -752,40 +721,17 @@ function renderTodayView() {
           </div>
           ${todayWorkout ? `
             <div style="text-align:right">
-              <button onclick="IronLog.checkinWorkout()">${ICONS.play} Start workout</button>
+              <button id="startWorkoutButton" onclick="IronLog.checkinWorkout()">${ICONS.play} Start workout</button>
             </div>
-          ` : chooseWorkout ? '<button class="g" onclick="IronLog.checkinWorkout(true)">Start empty workout</button>' : ''}
+          ` : ''}
         </div>
+        ${!todayWorkout ? `<p class="mu workout-empty-message">${chooseWorkout ? 'Pick a routine below or add your own exercises.' :
+          noMatch ? 'Try a different workout today, or adjust your plan.' : 'Nothing is scheduled today. You can still log a workout.'}</p>` : ''}
+
+        ${renderWorkoutPicker(state, Boolean(todayWorkout), todayStr)}
       </section>
     `;
   }
-
-  // Day selector override
-  const currentOverrideVal = state.ov?.d === todayStr ? (state.ov.r || state.ov.i) : 'auto';
-  const savedRoutines = Object.entries(state.routines).sort(([, a], [, b]) => a.name.localeCompare(b.name));
-  if (!state.a) html += `
-    <section class="c routine-plan">
-      <h2>Training plan</h2>
-      <label for="workoutPlan">Today’s workout</label>
-      <div class="routine-plan-actions">
-        <select id="workoutPlan" onchange="IronLog.setDayOverride(this.value)">
-          <option value="auto" ${currentOverrideVal === 'auto' ? 'selected' : ''}>${ownPlan ? 'My weekly schedule' : state.plan ? 'IronLog schedule' : 'Automatic (by weekday)'}</option>
-          ${savedRoutines.length ? `<optgroup label="My routines">${savedRoutines.map(([id, plan]) => `
-            <option value="${id}" ${currentOverrideVal === id ? 'selected' : ''}>${escapeMarkup(plan.name)}</option>
-          `).join('')}</optgroup>` : ''}
-          <optgroup label="Built-in plans">${WORKOUT_SPLITS.map((s, idx) => `
-            <option value="${idx}" ${currentOverrideVal === idx ? 'selected' : ''}>${s[0]}</option>
-          `).join('')}</optgroup>
-          <option value="-1" ${currentOverrideVal === -1 ? 'selected' : ''}>Rest Day</option>
-        </select>
-      </div>
-      ${renderTrainingWeek(state)}
-      <div class="data-actions routine-actions">
-        <button class="g sm" onclick="IronLog.openRoutineList()">My routines</button>
-        <button class="g sm" onclick="IronLog.openPlanChooser()">Browse training plans</button>
-      </div>
-    </section>
-  `;
 
   if (todayWorkout) {
     html += '<div class="today-exercises">';
@@ -793,15 +739,8 @@ function renderTodayView() {
     const recentSets = getLatestExerciseSets(exerciseIds, state.s);
     const measurements = getLatestMeasurements(state);
     const customRoutine = state.a ? Boolean(state.a.routineId) : Boolean(getScheduledRoutineId(state));
-    if (state.a) html += `
-      <div class="c workout-notes">
-        <div class="r sb">
-          <label for="workoutNotes">Workout notes</label>
-          <button class="g sm" onclick="IronLog.openPlateCalculator()">Plate calculator</button>
-        </div>
-        <textarea id="workoutNotes" maxlength="1000" rows="2" placeholder="Add a note about this workout"
-                  onchange="IronLog.saveWorkoutNotes(this.value)">${escapeMarkup(state.a.notes)}</textarea>
-      </div>`;
+    if (state.a && !state.a.sets.length && exerciseIds.length) html += `
+      <p class="workout-first-set">Enter the weight and reps you completed, then tap <strong>Log set</strong>.</p>`;
 
     const readyExercises = [];
     const recoveringExercises = [];
@@ -814,7 +753,8 @@ function renderTodayView() {
       if (!recoveryByMuscle.has(ex.primary)) recoveryByMuscle.set(ex.primary, getMuscleRecovery(ex.primary, state, allEx));
       if (!scoreByMuscle.has(ex.primary)) scoreByMuscle.set(ex.primary, getMuscleScore(ex.primary, state, measurements) ?? 1);
       const rec = recoveryByMuscle.get(ex.primary);
-      if (rec.status === 'red' && !planned && !customRoutine && !mods.fo.includes(id) && !state.a?.sets.some(set => set.ex === id)) {
+      if (rec.status === 'red' && !planned && !customRoutine && !mods.add.includes(id) &&
+          !mods.fo.includes(id) && !state.a?.sets.some(set => set.ex === id)) {
         recoveringExercises.push(id);
       } else {
         readyExercises.push(id);
@@ -855,7 +795,7 @@ function renderTodayView() {
       html += `
         <div class="c">
           <div class="r sb">
-            <h3>${escapeMarkup(ex.name)}</h3>
+            <h3 id="lift-title-${id}" tabindex="-1">${escapeMarkup(ex.name)}</h3>
             <div class="r">
               <button class="g sm" onclick="IronLog.showExerciseGuide('${id}')">Guide</button>
               ${loggedSets.length ? '' : `<button class="g sm" onclick="IronLog.skipExercise('${id}')">Skip</button>`}
@@ -872,7 +812,7 @@ function renderTodayView() {
           <div class="mu-sm" style="margin-bottom:8px">
             <b>${state.a ? `${workingSets.length} / ` : ''}${targetSetsCount} working sets</b> · <b>${repRange} reps</b>
             ${target ? ` · ${target.rest}s rest` : ''}
-            ${(customRoutine || planned) && recoveryByMuscle.get(ex.primary).status === 'red' ? '<span class="t t-yl">Recently trained</span>' : ''}
+            ${recoveryByMuscle.get(ex.primary).status === 'red' ? '<span class="t t-yl">Recently trained</span>' : ''}
           </div>
           ${previousSet ? `<p class="previous-set">Last session <b>${setLabel(previousSet, unit)}</b> <span>${previous.date}</span></p>` : ''}
 
@@ -893,10 +833,10 @@ function renderTodayView() {
             `
               <form class="set-form" autocomplete="off" onsubmit="event.preventDefault(); IronLog.logSet('${id}', event.submitter?.value)">
                 <div style="flex:1">
-                  <label for="w_${id}">Weight (${unit})</label>
+                  <label for="w_${id}">${ex.weightFactor === 0 || target?.bodyweight ? 'Added weight' : 'Weight'} (${unit})</label>
                   <div class="input-stepper">
                     <button type="button" onclick="IronLog.stepInput('w_${id}', -${stepVal})" aria-label="Decrease weight">−</button>
-                    <input id="w_${id}" type="number" inputmode="decimal" min="0" step="any" value="${suggestedDisplayVal}" ${lastSuggestedKg === null ? 'placeholder="Choose load"' : ''} required>
+                    <input id="w_${id}" type="number" inputmode="decimal" min="0" step="any" value="${suggestedDisplayVal}" ${lastSuggestedKg === null ? 'placeholder="Enter weight"' : ''} required>
                     <button type="button" onclick="IronLog.stepInput('w_${id}', ${stepVal})" aria-label="Increase weight">+</button>
                   </div>
                 </div>
@@ -942,21 +882,36 @@ function renderTodayView() {
       `;
     }
 
-    // Add Any Exercise dropdown
-    const availableToAdd = Object.keys(allEx).filter(i => !exerciseIds.includes(i));
-    availableToAdd.sort((a, b) => (allEx[a]?.name || '').localeCompare(allEx[b]?.name || ''));
     html += `
-      <div class="c">
-        <h3>Add to this workout</h3>
-        <select aria-label="Add an exercise" onchange="IronLog.addExerciseToToday(this.value); this.value='';" style="margin-top:8px">
-          <option value="">Choose an exercise</option>
-          ${availableToAdd.map(i => `<option value="${i}">${escapeMarkup(allEx[i].name)} (${allEx[i].primary})</option>`).join('')}
-        </select>
+      <div class="c workout-add">
+        <div>
+          <h3>${exerciseIds.length ? 'Add to this workout' : 'Add your first exercise'}</h3>
+          ${!exerciseIds.length ? '<p class="mu">Search for the exercise you’re about to do.</p>' : ''}
+        </div>
+        <button id="workoutAddExercise" type="button" class="${exerciseIds.length ? 'g' : ''}" onclick="IronLog.openWorkoutExercisePicker()">Add exercise</button>
       </div>
+      ${state.a ? `<div class="c workout-notes">
+        <div class="r sb">
+          <label for="workoutNotes">Workout notes</label>
+          <button class="g sm" onclick="IronLog.openPlateCalculator()">Plate calculator</button>
+        </div>
+        <textarea id="workoutNotes" maxlength="1000" rows="2" placeholder="Add a note about this workout"
+                  onchange="IronLog.saveWorkoutNotes(this.value)">${escapeMarkup(state.a.notes)}</textarea>
+      </div>` : ''}
     </div>`;
   }
 
-  html += `<aside class="today-weight" aria-label="Body weight">${renderQuickWeightWidget()}</aside></div>`;
+  html += '<aside class="today-sidebar">';
+  if (!state.a) html += `
+    <section class="c routine-plan">
+      <h2>Training plans</h2>
+      ${renderTrainingWeek(state)}
+      <div class="data-actions routine-actions">
+        <button class="g sm" onclick="IronLog.openRoutineList()">My routines</button>
+        <button class="g sm" onclick="IronLog.openPlanChooser()">Browse training plans</button>
+      </div>
+    </section>`;
+  html += `<section class="today-weight" aria-label="Body weight">${renderQuickWeightWidget()}</section></aside></div>`;
   return html;
 }
 
@@ -1160,7 +1115,7 @@ function renderBodyView() {
   `;
 
   // Golden Ratios vs Actual
-  if (lastEntry) {
+  if (lastEntry && state.p.h) {
     const gender = state.p.g === 'f' ? 'f' : 'm';
     const ratios = GOLDEN_RATIOS[gender];
     const userH = state.p.h;
@@ -1209,6 +1164,13 @@ function renderBodyView() {
       </div>
     `;
   }
+
+  if (lastEntry && !state.p.h) html += `
+    <div class="c">
+      <h3>Compare your proportions</h3>
+      <p class="mu">Add your height in Settings to see how your measurements compare with reference proportions.</p>
+      <button class="g" onclick="IronLog.setTab('settings');document.getElementById('ed_height').focus()">Add height</button>
+    </div>`;
 
   return html;
 }
@@ -1573,14 +1535,18 @@ function exerciseSearchWords(value) {
   return value.normalize('NFD').toLowerCase().replace(/\p{M}/gu, '').match(/[\p{L}\p{N}]+/gu) || [];
 }
 
+function matchesExerciseSearch(exercise, words) {
+  if (!words.length) return true;
+  const terms = [exercise.primary, ...exercise.secondary, exerciseSearchWords(exercise.name).join('')];
+  return words.every(word => terms.some(term => term.includes(word)));
+}
+
 function renderExerciseResults() {
   const query = exerciseSearchWords(exerciseSearchQuery);
   const matches = Object.entries(getAllExercises()).filter(([, ex]) => {
     const muscles = [ex.primary, ...ex.secondary];
     if (exerciseFilterMuscle !== 'all' && !muscles.includes(exerciseFilterMuscle)) return false;
-    if (!query.length) return true;
-    const terms = [...muscles, exerciseSearchWords(ex.name).join('')];
-    return query.every(word => terms.some(term => term.includes(word)));
+    return matchesExerciseSearch(ex, query);
   });
   matches.sort(([, a], [, b]) => Number(b.primary === exerciseFilterMuscle) - Number(a.primary === exerciseFilterMuscle)
     || a.name.localeCompare(b.name));
@@ -1694,30 +1660,32 @@ function renderSettingsView() {
     <!-- Profile Editor Card -->
     ${state.p ? `
       <div class="c">
-        <h3>Edit Profile</h3>
+        <h3>Training profile</h3>
+        <p class="mu-sm">Height helps compare your body measurements. Profile details are optional.</p>
+        <form onsubmit="event.preventDefault(); IronLog.saveProfileEdit()">
         <div class="gr">
           <div>
             <label for="ed_gender">Gender</label>
             <select id="ed_gender">
               <option value="m" ${state.p.g === 'm' ? 'selected' : ''}>Male</option>
               <option value="f" ${state.p.g === 'f' ? 'selected' : ''}>Female</option>
-              <option value="o" ${state.p.g === 'o' ? 'selected' : ''}>Other</option>
+              <option value="o" ${state.p.g === 'o' ? 'selected' : ''}>Other / Prefer not to say</option>
             </select>
           </div>
           <div>
             <label for="ed_age">Age</label>
-            <input id="ed_age" type="number" value="${escapeMarkup(state.p.a)}">
+            <input id="ed_age" type="number" min="1" max="120" value="${escapeMarkup(state.p.a)}">
           </div>
         </div>
 
         <div class="gr">
           <div>
             <label for="ed_height">Height (cm)</label>
-            <input id="ed_height" type="number" value="${escapeMarkup(state.p.h)}">
+            <input id="ed_height" type="number" min="0.01" max="300" step="any" value="${escapeMarkup(state.p.h)}">
           </div>
           <div>
-            <label for="ed_weight">Weight (kg)</label>
-            <input id="ed_weight" type="number" step="0.1" value="${escapeMarkup(state.p.w)}">
+            <label for="ed_weight">Reference weight (kg)</label>
+            <input id="ed_weight" type="number" min="0.01" max="700" step="any" value="${escapeMarkup(state.p.w)}">
           </div>
         </div>
 
@@ -1727,7 +1695,7 @@ function renderSettingsView() {
             <select id="ed_goal">
               <option value="gain" ${state.p.o === 'gain' ? 'selected' : ''}>Build Muscle</option>
               <option value="lose" ${state.p.o === 'lose' ? 'selected' : ''}>Lose Fat</option>
-              <option value="both" ${['both', 'maintain'].includes(state.p.o) ? 'selected' : ''}>Recomposition</option>
+              <option value="both" ${['both', 'maintain'].includes(state.p.o) ? 'selected' : ''}>Build muscle and lose fat</option>
             </select>
           </div>
           <div>
@@ -1740,9 +1708,10 @@ function renderSettingsView() {
           </div>
         </div>
 
-        <button class="g" style="margin-top:14px;width:100%" onclick="IronLog.saveProfileEdit()">
-          Save Profile Updates
+        <button class="g" style="margin-top:14px;width:100%" type="submit">
+          Save profile
         </button>
+        </form>
       </div>
     ` : ''}
 
@@ -1922,24 +1891,15 @@ function setupTimerInterval() {
   }, 1000);
 }
 
-function validProfileNumbers(age, height, weight) {
-  if (Number.isInteger(age) && age >= 1 && age <= 120 &&
-      Number.isFinite(height) && height > 0 && height <= 300 &&
-      Number.isFinite(weight) && weight > 0 && weight <= 700) return true;
-  showToast('Enter a valid age, height in centimeters, and weight in kilograms.');
-  return false;
-}
-
 function saveTrainingPlan(plan, profile, routineSchedule = getState().routineSchedule) {
   const state = getState();
   const settingUp = !state.p;
   const previous = { p: state.p, plan: state.plan, routineSchedule: state.routineSchedule,
-    w: state.w, ov: state.ov, x: state.x, pr: state.pr };
+    ov: state.ov, x: state.x, pr: state.pr };
   if (!state.a && (!state.plan || state.plan.source !== plan.source || plan.source !== 'own')) {
     Object.assign(state, { ov: null, x: null });
   }
   Object.assign(state, { plan, p: profile, routineSchedule });
-  if (settingUp && !state.w.length) state.w = [{ d: getTodayDate(), w: profile.w }];
   if (!settingUp && previous.p !== profile) updateProjection();
   if (!saveLocalChanges()) {
     Object.assign(state, previous);
@@ -2041,17 +2001,21 @@ window.IronLog = {
 
   useOwnPlan() {
     const state = getState();
-    const profile = state.p || readOnboardingProfile();
-    if (!profile || !saveTrainingPlan({ ...(state.plan || DEFAULT_PLAN), source: 'own' }, profile)) return;
-    showToast('Your own plan is active.');
+    const settingUp = !state.p;
+    const profile = state.p || structuredClone(INITIAL_PROFILE);
+    if (!saveTrainingPlan({ ...(state.plan || DEFAULT_PLAN), source: 'own' }, profile)) return;
+    if (settingUp) $('workoutPlan')?.focus();
+    else showToast('Your own plan is active.');
   },
 
   openPlanSettings() {
     const state = getState();
     const settingUp = !state.p;
-    const profile = state.p || readOnboardingProfile();
-    if (!profile) return;
-    const plan = state.plan || DEFAULT_PLAN;
+    const profile = state.p || structuredClone(INITIAL_PROFILE);
+    const weekday = new Date().getDay();
+    const plan = state.plan || (settingUp
+      ? { ...DEFAULT_PLAN, days: [weekday, (weekday + 2) % 7, (weekday + 4) % 7] }
+      : DEFAULT_PLAN);
     const goal = getPlanGoal(profile);
     const choices = [...new Set(Object.keys(PLAN_EQUIPMENT).flatMap(getPlanExerciseOptions))]
       .sort((a, b) => DEFAULT_EXERCISES[a].name.localeCompare(DEFAULT_EXERCISES[b].name));
@@ -2080,7 +2044,7 @@ window.IronLog = {
           <div id="planPreviewDays"></div>
         </section>
         ${state.a ? '<p class="mu-sm">Your active workout keeps its current exercises and targets.</p>' : ''}
-        <div class="data-actions dialog-actions"><button type="submit">Use this plan</button>
+        <div class="data-actions dialog-actions plan-form-actions"><button type="submit">Use this plan</button>
           <button class="g" type="button" onclick="IronLog.closeModal()">Cancel</button></div>
       </form>`);
     const form = $('personalPlanForm');
@@ -2098,7 +2062,9 @@ window.IronLog = {
       const preview = $('planPreviewDays');
       const expandedDays = [...preview.querySelectorAll('details[open]')].map(day => Number(day.dataset.planDay));
       if (week.length && (!preview.children.length ||
-          (expandedDays.length && !week.some(day => expandedDays.includes(day.day))))) expandedDays.push(week[0].day);
+          (expandedDays.length && !week.some(day => expandedDays.includes(day.day))))) {
+        expandedDays.push(week.find(day => day.day === weekday)?.day ?? week[0].day);
+      }
       preview.innerHTML = renderPlanSessions(week, expandedDays);
       form.querySelector('[type="submit"]').disabled = Boolean(problem);
       return problem ? null : { plan: nextPlan, profile: p };
@@ -2108,20 +2074,26 @@ window.IronLog = {
       event.preventDefault();
       if ((!getState().p) !== settingUp) return closeModal();
       const recommendation = updatePreview();
-      if (recommendation && saveTrainingPlan(recommendation.plan, recommendation.profile)) showToast('Your IronLog plan is active.');
+      if (!recommendation) return;
+      if (saveTrainingPlan(recommendation.plan, recommendation.profile)) {
+        if (settingUp) ($('startWorkoutButton') || $('workoutPlan'))?.focus();
+        else showToast('Your IronLog plan is active.');
+      }
     });
     updatePreview();
   },
 
   saveProfileEdit() {
-    const age = Number($('ed_age').value);
-    const height = Number($('ed_height').value);
-    const weight = Number($('ed_weight').value);
-    if (!validProfileNumbers(age, height, weight)) return;
     const state = getState();
-    Object.assign(state.p, { g: $('ed_gender').value, a: age, h: height, w: weight, o: $('ed_goal').value, l: $('ed_level').value });
+    const previous = { p: state.p, pr: state.pr };
+    state.p = { ...state.p, g: $('ed_gender').value, a: $('ed_age').valueAsNumber || null,
+      h: $('ed_height').valueAsNumber || null, w: $('ed_weight').valueAsNumber || null,
+      o: $('ed_goal').value, l: $('ed_level').value };
     updateProjection();
-    if (!saveLocalChanges()) return;
+    if (!saveLocalChanges()) {
+      Object.assign(state, previous);
+      return;
+    }
     showToast('Profile saved.');
     renderApp();
   },
@@ -2201,6 +2173,7 @@ window.IronLog = {
     }
     triggerHaptic([100]);
     renderApp();
+    (ids.length ? document.querySelector('.workout-active h2') : $('workoutAddExercise'))?.focus();
   },
 
   checkoutWorkout() {
@@ -2247,13 +2220,23 @@ window.IronLog = {
     const todayStr = getTodayDate();
     const index = Number(val);
     if (state.a) return;
+    const previous = { ov: state.ov, x: state.x };
+    const fromPicker = document.activeElement?.id === 'workoutPlan';
     if (val === 'auto') state.ov = null;
     else if (Object.hasOwn(state.routines, val)) state.ov = { d: todayStr, r: val };
     else if (index === -1 || WORKOUT_SPLITS[index]) state.ov = { d: todayStr, i: index };
     else return;
     state.x = null;
-    if (!saveLocalChanges({ deviceOnly: true })) return;
+    if (!saveLocalChanges({ deviceOnly: true })) {
+      Object.assign(state, previous);
+      if (fromPicker) {
+        renderApp();
+        $('workoutPlan')?.focus();
+      }
+      return;
+    }
     renderApp();
+    if (fromPicker) $('workoutPlan')?.focus();
   },
 
   openRoutineList() {
@@ -2604,14 +2587,60 @@ window.IronLog = {
     renderApp();
   },
 
+  openWorkoutExercisePicker() {
+    const workout = getTodayWorkout();
+    if (!workout) return;
+    const existing = new Set(getWorkoutExerciseIds(workout));
+    const choices = Object.entries(getAllExercises()).filter(([id]) => !existing.has(id))
+      .sort(([, a], [, b]) => a.name.localeCompare(b.name));
+    openModal(`
+      <h2>Add an exercise</h2>
+      <label for="workoutExerciseSearch">Search by name or muscle</label>
+      <input id="workoutExerciseSearch" type="search" placeholder="e.g. bench press" autocomplete="off">
+      <p id="workoutExerciseCount" class="mu-sm workout-exercise-count" role="status"></p>
+      <div id="workoutExerciseChoices" class="workout-exercise-choices"></div>
+      <button type="button" class="g w" onclick="IronLog.closeModal()">Close</button>`);
+    const search = $('workoutExerciseSearch');
+    const list = $('workoutExerciseChoices');
+    const updateChoices = () => {
+      const words = exerciseSearchWords(search.value);
+      const matches = choices.filter(([, exercise]) => matchesExerciseSearch(exercise, words));
+      $('workoutExerciseCount').textContent = matches.length
+        ? exerciseResultSummary(matches.length) : 'No exercises found. Try another name or muscle.';
+      list.innerHTML = matches.map(([id, exercise]) => `
+        <button type="button" class="ex-card" data-exercise-id="${id}">
+          <span class="r sb"><b>${escapeMarkup(exercise.name)}</b><span class="t">${exercise.primary}</span></span>
+        </button>`).join('');
+      list.scrollTop = 0;
+    };
+    list.addEventListener('click', event => {
+      const choice = event.target.closest('button[data-exercise-id]');
+      if (choice) IronLog.addExerciseToToday(choice.dataset.exerciseId);
+    });
+    search.addEventListener('input', updateChoices);
+    search.addEventListener('keydown', event => {
+      if (event.key === 'Enter' && list.childElementCount === 1) {
+        event.preventDefault();
+        list.firstElementChild.click();
+      }
+    });
+    updateChoices();
+    search.focus();
+  },
+
   addExerciseToToday(id) {
-    if (!id || !Object.hasOwn(getAllExercises(), id)) return;
+    if (!id || !getTodayWorkout() || !Object.hasOwn(getAllExercises(), id)) return;
+    const state = getState();
+    const previous = state.x;
     const mods = getDailyMods(true);
-    if (!mods.add.includes(id)) mods.add.push(id);
-    mods.rm = mods.rm.filter(x => x !== id);
-    if (!saveLocalChanges({ deviceOnly: true })) return;
+    state.x = { ...mods, add: [...new Set([...mods.add, id])], rm: mods.rm.filter(x => x !== id) };
+    if (!saveLocalChanges({ deviceOnly: true })) {
+      state.x = previous;
+      return;
+    }
+    closeModal();
     renderApp();
-    showToast('Exercise added to today’s workout.');
+    ($('lift-title-' + id) || $('workoutAddExercise'))?.focus();
   },
 
   logSet(exId, type = 'working') {
@@ -2760,7 +2789,7 @@ window.IronLog = {
     const isLatest = !state.m.length || state.m.at(-1).d <= date;
     if (isLatest && state.pr && Date.parse(date) - Date.parse(state.pr.d) >= 28 * 86400000) {
       const weight = state.w.findLast(entry => entry.d <= date)?.w ?? state.p.w;
-      state.c = {
+      if (weight) state.c = {
         pred: state.pr.e,
         act: values,
         wp: state.pr.wt,
@@ -3069,12 +3098,6 @@ window.IronLog = {
       IronLog.showPasswordResetForm();
       return;
     }
-    if ($('landingAuth')) {
-      IronLog.switchAuthTab(initialTab);
-      closeModal();
-      $('auth_email')?.focus();
-      return;
-    }
     const { user, lastSynced } = getSyncStatus();
     if (user) {
       openModal(`
@@ -3091,14 +3114,15 @@ window.IronLog = {
       return;
     }
     IronLog.currentAuthTab = initialTab;
-    openModal(`<h2>Cloud backup</h2><p class="mu">Sign in to access your training across devices.</p>
+    openModal(`<h2>Sign in to IronLog</h2><p class="mu">Back up your training and access it on another device.</p>
       <div class="auth-card">${renderAuthFields()}</div>
-      <button class="g w" style="margin-top:12px" onclick="IronLog.closeModal()">Continue on this device</button>`);
+      <button class="g w" style="margin-top:12px" onclick="IronLog.closeModal()">Close</button>`);
   },
 
   enterAsGuest() {
     sessionStorage.setItem('il_guest_pass', 'true');
     renderApp();
+    $('onboardingTitle')?.focus();
   },
 
   switchAuthTab(tab) {

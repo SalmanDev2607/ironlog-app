@@ -1494,7 +1494,8 @@ export function getSuggestedWeight(exId, state, exercisesDict = DEFAULT_EXERCISE
   const ex = exercisesDict[exId] || state.customExercises?.[exId];
   if (!ex || !ex.weightFactor) return 0;
 
-  const latestWeight = state.w && state.w.length ? state.w[state.w.length - 1].w : (state.p?.w || 70);
+  const latestWeight = state.w?.at(-1)?.w ?? state.p?.w;
+  if (latestWeight == null) return null;
   const genderMultiplier = state.p?.g === 'f' ? 0.65 : 1.0;
   const estimated = latestWeight * ex.weightFactor * genderMultiplier;
   
