@@ -74,6 +74,7 @@ function cleanWorkout(workout) {
   else delete clean.notes;
   if (Array.isArray(workout.exerciseIds)) clean.exerciseIds = cleanExerciseIds(workout.exerciseIds);
   else delete clean.exerciseIds;
+  if (workout.starter !== true || !clean.exerciseIds) delete clean.starter;
   if (workout.planDay && clean.exerciseIds) {
     const targets = cleanPlanTargets(workout.planDay.targets, clean.exerciseIds);
     const minutes = workout.planDay.minutes;

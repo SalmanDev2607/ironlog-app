@@ -299,6 +299,7 @@ function getTodayWorkout() {
 function getDailyMods(write = false) {
   const state = getState();
   const todayStr = getTodayDate(new Date(state.a?.start || Date.now()));
+  if (state.a?.starter) return { d: todayStr, rm: [], add: [], fo: [] };
   if (state.x?.d === todayStr) return state.x;
   const mods = { d: todayStr, rm: [], add: [], fo: [] };
   if (write) state.x = mods;
@@ -574,6 +575,10 @@ function renderOnboardingView() {
     ${renderHeader({ setup: true })}
     <section class="onboarding-card" aria-labelledby="onboardingTitle">
       <h2 id="onboardingTitle" tabindex="-1">How do you want to train?</h2>
+      <section class="c first-gym-entry">
+        <div><h3>New to the gym?</h3><p class="mu">Learn three gym machines and log your first set.</p></div>
+        <button onclick="IronLog.openFirstGymWorkout()">First gym workout</button>
+      </section>
       <div class="plan-paths onboarding-paths">
         <section><h3>Get help planning</h3><p class="mu">Preview a week of workouts that fits your goal, equipment, and time.</p>
           <button class="w" onclick="IronLog.openPlanSettings()">Get a workout plan</button></section>
@@ -588,6 +593,10 @@ const PLAN_WEEKDAYS = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', '
 const PLAN_WEEK_ORDER = [1, 2, 3, 4, 5, 6, 0];
 
 const INITIAL_PROFILE = { g: 'o', a: null, h: null, w: null, o: 'gain', l: 'b', pri: [] };
+const FIRST_GYM_EXERCISES = ['le', 'cmp', 'cr'];
+const FIRST_GYM_TARGETS = Object.fromEntries(FIRST_GYM_EXERCISES.map(id =>
+  [id, { sets: 1, min: 8, max: 10, rest: 90, bodyweight: false }]));
+const FIRST_GYM_NAME = 'First gym workout';
 
 function renderPlanPreferences(plan) {
   return `
@@ -692,8 +701,10 @@ function renderTodayView() {
   const noMatch = !ownPlan && state.plan?.days.includes(new Date().getDay()) && state.ov?.d !== todayStr;
   const mods = getDailyMods();
   const unit = state.wu;
+  const firstGym = state.a?.starter === true;
+  const offerPlanAfterStarter = ownPlan && state.s.at(-1)?.starter === true && !Object.keys(state.routines).length;
 
-  let html = `${renderHeader()}<div class="today-grid${state.a ? ' today-active' : ''}">`;
+  let html = `${renderHeader()}<div class="today-grid${state.a ? ' today-active' : ''}${firstGym ? ' today-starter' : ''}">`;
 
   // Active workout or Check-in status
   if (state.a) {
@@ -735,6 +746,7 @@ function renderTodayView() {
           noMatch ? 'Try a different workout today, or adjust your plan.' : 'Nothing is scheduled today. You can still log a workout.'}</p>` : ''}
 
         ${renderWorkoutPicker(state, Boolean(todayWorkout), todayStr)}
+        ${!state.s.length ? '<button type="button" class="g first-gym-shortcut" onclick="IronLog.openFirstGymWorkout()">First gym workout</button>' : ''}
       </section>
     `;
   }
@@ -745,7 +757,12 @@ function renderTodayView() {
     const recentSets = getLatestExerciseSets(exerciseIds, state.s);
     const measurements = getLatestMeasurements(state);
     const customRoutine = state.a ? Boolean(state.a.routineId) : Boolean(getScheduledRoutineId(state));
-    if (state.a && !state.a.sets.length && exerciseIds.length) html += `
+    if (firstGym) html += `<div class="workout-first-set">
+      <strong>Do one set per machine.</strong> One rep is one complete movement. One set is a group of reps.
+      Open <strong>Guide</strong> to see how each machine is used, or tap <strong>Skip</strong> if it’s unavailable.
+      A rest timer starts when you log a set.
+    </div>`;
+    else if (state.a && !state.a.sets.length && exerciseIds.length) html += `
       <p class="workout-first-set">Enter the weight and reps you completed, then tap <strong>Log set</strong>.</p>`;
 
     const readyExercises = [];
@@ -775,7 +792,7 @@ function renderTodayView() {
     });
 
     // Render Ready Exercises
-    readyExercises.forEach(id => {
+    readyExercises.forEach((id, index) => {
       const ex = allEx[id];
       const target = planned?.targets[id];
       const targetSetsCount = target?.sets ?? getTargetSets(ex.primary, state, measurements);
@@ -799,6 +816,9 @@ function renderTodayView() {
           (target.next?.step === 'reps' ? target.next.reps : recentWorkingSet?.r) ?? target.min))
         : (previousSet?.r ?? workingSets.at(-1)?.r ?? 10);
       const progression = describePlanProgression(target);
+      const starterDone = firstGym && workingSets.length >= targetSetsCount;
+      const nextId = starterDone ? [...readyExercises.slice(index + 1), ...readyExercises.slice(0, index)].find(exerciseId =>
+        !state.a.sets.some(set => set.ex === exerciseId && set.type !== 'warmup')) : null;
 
       html += `
         <div class="c">
@@ -822,6 +842,7 @@ function renderTodayView() {
             ${target ? ` · ${target.rest}s rest` : ''}
             ${recoveryByMuscle.get(ex.primary).status === 'red' ? '<span class="t t-yl">Recently trained</span>' : ''}
           </div>
+          ${firstGym && !starterDone ? '<p class="mu-sm starter-load-tip">Start with the lowest weight you can move smoothly. Log the weight you chose and the reps you actually did.</p>' : ''}
           ${previousSet ? `<p class="previous-set">Last session <b>${setLabel(previousSet, unit)}</b> <span>${previous.date}</span></p>` : ''}
           ${progression ? `<p class="plan-progression">${escapeMarkup(progression)}</p>` : ''}
 
@@ -838,7 +859,7 @@ function renderTodayView() {
           </div>
 
           <!-- Active Set Logger -->
-          ${state.a ? (
+          ${state.a && !starterDone ? (
             `
               <form class="set-form" autocomplete="off" onsubmit="event.preventDefault(); IronLog.logSet('${id}', event.submitter?.value)">
                 <div style="flex:1">
@@ -853,16 +874,21 @@ function renderTodayView() {
                   <label for="r_${id}">Reps</label>
                   <div class="input-stepper">
                     <button type="button" onclick="IronLog.stepInput('r_${id}', -1)" aria-label="Decrease reps">−</button>
-                    <input id="r_${id}" type="number" inputmode="numeric" min="1" step="1" value="${suggestedReps}" required>
+                    <input id="r_${id}" type="number" inputmode="numeric" min="1" step="1" value="${firstGym ? '' : suggestedReps}" required>
                     <button type="button" onclick="IronLog.stepInput('r_${id}', 1)" aria-label="Increase reps">+</button>
                   </div>
                 </div>
                 <button type="submit" value="working">${workingSets.length < targetSetsCount ? 'Log set' : 'Log extra set'}</button>
-                <button type="submit" class="g warmup-button" value="warmup">Log warm-up</button>
+                ${firstGym ? '' : '<button type="submit" class="g warmup-button" value="warmup">Log warm-up</button>'}
               </form>
               ${workingSets.length >= targetSetsCount ? '<div class="set-complete">Target sets logged</div>' : ''}
             `
           ) : ''}
+          ${starterDone ? `<div class="starter-next">
+            <p class="set-complete">Set saved</p>
+            ${nextId ? `<button class="g" onclick="IronLog.showNextStarterExercise('${nextId}')">Next exercise</button>`
+              : index === readyExercises.length - 1 ? '<button onclick="IronLog.checkoutWorkout()">Save first workout</button>' : ''}
+          </div>` : ''}
         </div>
       `;
     });
@@ -891,7 +917,7 @@ function renderTodayView() {
       `;
     }
 
-    html += `
+    if (!firstGym) html += `
       <div class="c workout-add">
         <div>
           <h3>${exerciseIds.length ? 'Add to this workout' : 'Add your first exercise'}</h3>
@@ -907,15 +933,18 @@ function renderTodayView() {
         <textarea id="workoutNotes" maxlength="1000" rows="2" placeholder="Add a note about this workout"
                   onchange="IronLog.saveWorkoutNotes(this.value)">${escapeMarkup(state.a.notes)}</textarea>
       </div>` : ''}
-    </div>`;
+    `;
+    html += '</div>';
   }
 
   html += '<aside class="today-sidebar">';
   if (!state.a) html += `
     <section class="c routine-plan">
       <h2>Training plans</h2>
-      ${renderTrainingWeek(state)}
+      ${offerPlanAfterStarter ? '<p class="mu">Your first workout is saved. Choose your goal and schedule for the next one.</p>'
+        : renderTrainingWeek(state)}
       <div class="data-actions routine-actions">
+        ${offerPlanAfterStarter ? '<button class="sm" onclick="IronLog.openPlanSettings()">Get a workout plan</button>' : ''}
         <button class="g sm" onclick="IronLog.openRoutineList()">My routines</button>
         ${state.plan && state.plan.source !== 'own' ? '<button class="g sm" onclick="IronLog.openPlanSettings()">Personalize plan</button>' : ''}
         <button class="g sm" onclick="IronLog.openPlanChooser()">Browse training plans</button>
@@ -1923,6 +1952,42 @@ function saveTrainingPlan(plan, profile, routineSchedule = getState().routineSch
   return true;
 }
 
+function startLocalWorkout(workout, { empty = false, starter = false, unit } = {}) {
+  const state = getState();
+  if (state.a || !workout) return;
+  const settingUp = starter && !state.p;
+  const previous = { a: state.a, x: state.x, plan: state.plan, p: state.p, wu: state.wu };
+  if (settingUp) {
+    state.p = structuredClone(INITIAL_PROFILE);
+    state.plan ||= { ...DEFAULT_PLAN, source: 'own' };
+  }
+  if (starter && ['kg', 'lbs'].includes(unit)) state.wu = unit;
+  if (empty) state.x = null;
+
+  const date = getTodayDate();
+  const start = Math.max(Date.now(), (state.s.at(-1)?.start || 0) + 1);
+  const ids = starter ? [...workout[1]] : getWorkoutExerciseIds(workout);
+  state.a = { key: createLocalId('workout'), d: date, n: workout[0], start, exerciseIds: ids, sets: [] };
+  if (workout[2]) {
+    const { targets, minutes, activity } = workout[2];
+    state.a.planDay = { targets, minutes, activity };
+  }
+  const routineId = !starter && !empty && getScheduledRoutineId(state);
+  if (routineId) state.a.routineId = routineId;
+  if (starter) state.a.starter = true;
+  if (!saveLocalChanges({ deviceOnly: !settingUp && state.wu === previous.wu })) {
+    Object.assign(state, previous);
+    return;
+  }
+  if (starter) {
+    closeModal();
+    currentTab = 'today';
+  }
+  triggerHaptic([100]);
+  renderApp();
+  (ids.length ? document.querySelector('.workout-active h2') : $('workoutAddExercise'))?.focus();
+}
+
 // Global actions namespace
 window.IronLog = {
   toggleChat() {
@@ -2233,28 +2298,38 @@ window.IronLog = {
   },
 
   checkinWorkout(empty = false) {
+    startLocalWorkout(empty ? ['Workout', []] : getTodayWorkout(), { empty });
+  },
+
+  openFirstGymWorkout() {
     const state = getState();
-    const workout = empty ? ['Workout', []] : getTodayWorkout();
-    if (state.a || !workout) return;
-    const today = getTodayDate();
-    const start = Math.max(Date.now(), (state.s.at(-1)?.start || 0) + 1);
-    const previousMods = state.x;
-    if (empty) state.x = null;
-    const ids = getWorkoutExerciseIds(workout);
-    state.a = { key: createLocalId('workout'), d: today, n: workout[0], start, exerciseIds: ids, sets: [] };
-    if (workout[2]) {
-      const { targets, minutes, activity } = workout[2];
-      state.a.planDay = { targets, minutes, activity };
-    }
-    const routineId = !empty && getScheduledRoutineId(state);
-    if (routineId) state.a.routineId = routineId;
-    if (!saveLocalChanges({ deviceOnly: true })) {
-      Object.assign(state, { a: null, x: previousMods });
-      return;
-    }
-    triggerHaptic([100]);
-    renderApp();
-    (ids.length ? document.querySelector('.workout-active h2') : $('workoutAddExercise'))?.focus();
+    if (state.a) return;
+    openModal(`
+      <h2>${FIRST_GYM_NAME}</h2>
+      <p class="mu">About 15 minutes. Walk for a few minutes to warm up, then try one light set on each machine. Ask gym staff to show you how to adjust a machine if you’re unsure.</p>
+      <ol class="starter-exercises">${FIRST_GYM_EXERCISES.map(id =>
+        `<li><strong>${DEFAULT_EXERCISES[id].name}</strong><span>8–10 reps</span></li>`).join('')}</ol>
+      <form onsubmit="event.preventDefault(); IronLog.beginFirstGymWorkout(this.elements.weightUnit.value)">
+        <label for="starterWeightUnit">Weight shown on your machines</label>
+        <select id="starterWeightUnit" name="weightUnit">
+          <option value="kg" ${state.wu === 'kg' ? 'selected' : ''}>Kilograms (kg)</option>
+          <option value="lbs" ${state.wu === 'lbs' ? 'selected' : ''}>Pounds (lb)</option>
+        </select>
+        <div class="data-actions dialog-actions">
+          <button type="submit">Start first workout</button>
+          <button type="button" class="g" onclick="IronLog.closeModal()">Back</button>
+        </div>
+      </form>`);
+  },
+
+  beginFirstGymWorkout(unit) {
+    const prescription = { targets: FIRST_GYM_TARGETS, minutes: 15, activity: 0 };
+    startLocalWorkout([FIRST_GYM_NAME, FIRST_GYM_EXERCISES, prescription], { starter: true, unit });
+  },
+
+  showNextStarterExercise(id) {
+    if (!getState().a?.starter || !FIRST_GYM_EXERCISES.includes(id)) return;
+    $('lift-title-' + id)?.focus();
   },
 
   checkoutWorkout() {
@@ -2281,6 +2356,7 @@ window.IronLog = {
       };
       const targets = cleanPlanTargets(active.planDay?.targets, exerciseIds);
       if (Object.keys(targets).length) completed.planDay = { ...active.planDay, targets };
+      if (active.starter === true) completed.starter = true;
       state.s = [...previous, completed].sort(compareWorkouts);
     }
 
@@ -2293,7 +2369,7 @@ window.IronLog = {
     stopRestTimer();
     triggerHaptic([150, 100, 250]);
     renderApp();
-    showToast(hasSets ? 'Workout saved.' : 'Workout ended.');
+    showToast(hasSets ? (active.starter ? 'First workout saved. Browse training plans when you’re ready for your next one.' : 'Workout saved.') : 'Workout ended.');
   },
 
   setDayOverride(val) {
@@ -2654,6 +2730,20 @@ window.IronLog = {
   },
 
   skipExercise(id) {
+    const state = getState();
+    if (state.a?.starter) {
+      const previous = state.a.exerciseIds;
+      state.a.exerciseIds = previous.filter(exerciseId => exerciseId !== id);
+      if (!saveLocalChanges({ deviceOnly: true })) {
+        state.a.exerciseIds = previous;
+        return;
+      }
+      renderApp();
+      const nextId = state.a.exerciseIds.find(exerciseId => !state.a.sets.some(set => set.ex === exerciseId));
+      ($('lift-title-' + nextId) || document.querySelector('.workout-active h2'))?.focus();
+      showToast('Machine skipped.');
+      return;
+    }
     const mods = getDailyMods(true);
     if (!mods.rm.includes(id)) mods.rm.push(id);
     if (!saveLocalChanges({ deviceOnly: true })) return;
@@ -2953,7 +3043,9 @@ window.IronLog = {
       <p class="mu" style="color:var(--rd)">${escapeMarkup(ex.mistakes)}</p>
 
       <div class="mu-sm" style="margin-top:12px;padding:10px;background:var(--bg);border-radius:6px">
-        <b>Target Reps:</b> ${repRange} controlled repetitions. Pick a weight where the last 1–2 reps are challenging while maintaining clean form.
+        <b>Target Reps:</b> ${repRange} controlled repetitions.
+        ${state.a?.starter ? 'Start with the lightest setting you can control. Ask gym staff for help with the setup if it’s new to you.'
+          : 'Pick a weight where the last 1–2 reps are challenging while maintaining clean form.'}
       </div>
 
       <button class="w" style="margin-top:16px" onclick="IronLog.closeModal()">Got it</button>
