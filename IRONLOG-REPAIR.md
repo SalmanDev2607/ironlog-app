@@ -4,6 +4,12 @@ December 10–14, 2026
 
 The production site is [IronLog on GitHub Pages](https://salmandev2607.github.io/ironlog-app/). The repository is [SalmanDev2607/ironlog-app](https://github.com/SalmanDev2607/ironlog-app). The configured personal SSH key authenticated as `SalmanDev2607`.
 
+## Workout personalization
+
+- IronLog plans use the training goal, physique priorities, training style, favorite exercises, equipment, experience, and available time. You can select a group such as glutes and legs, or choose individual muscles. The preview identifies priorities when equipment or time limits direct work.
+- The exercise pool includes distinct machine, free-weight, and bodyweight options. Favorites are used where they fit the movement, and excluded exercises stay out. The strength goal uses lower rep ranges on loaded main lifts.
+- Recent working sets guide the next workout. Sustained performance at the top of a rep range can prompt a small increase or harder variation. Two sessions below the range prompt an easier target. Suggestions use logged performance and keep the current workout prescription in place once you start. [ACSM resistance training position stand](https://pubmed.ncbi.nlm.nih.gov/41843416/)
+
 ## Getting started and logging a workout
 
 - **Get started** opens two training choices. New users can preview an IronLog plan or choose their own workout from Today. Sign-in is available from the welcome screen and in the app.

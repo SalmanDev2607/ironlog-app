@@ -1403,6 +1403,9 @@ body:has(.rest-timer-bar) .toast-notice { bottom: calc(150px + env(safe-area-ins
 .plan-day-options input:checked + span { background: var(--ac); color: var(--ax); border-color: var(--ac); }
 .plan-day-options input:focus-visible + span { outline: 2px solid var(--ac); outline-offset: 2px; }
 .plan-preferences { margin-bottom: 8px; }
+@media (max-width: 520px) {
+  .plan-personalization { grid-template-columns: 1fr; }
+}
 .plan-week { margin: 12px 0; }
 .plan-week summary { cursor: pointer; font-weight: 700; }
 .plan-week ul { list-style: none; padding: 0; margin: 6px 0; }
@@ -1411,6 +1414,29 @@ body:has(.rest-timer-bar) .toast-notice { bottom: calc(150px + env(safe-area-ins
 .plan-avoid { max-height: 240px; margin-top: 6px; overflow: auto; }
 .plan-avoid label { display: flex; align-items: center; gap: 8px; padding: 5px 0; margin: 0; text-transform: none; }
 .plan-avoid input { width: auto; accent-color: var(--ac); }
+.plan-avoid label { min-height: 32px; gap: 10px; overflow-wrap: anywhere; }
+.plan-muscle-options { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+.plan-muscle-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 5px 8px;
+  min-height: 36px;
+  border: 1px solid var(--bd);
+  border-radius: var(--radius-sm);
+  text-transform: capitalize;
+}
+.plan-muscle-options input { width: auto; accent-color: var(--ac); }
+.plan-next { display: block; font-size: 12px; color: var(--ac); }
+.plan-progression {
+  margin: 8px 0;
+  padding: 7px 9px;
+  border-inline-start: 2px solid var(--ac);
+  font-size: 13px;
+  color: var(--tx);
+  background: var(--bg);
+}
 .plan-session-time { margin: 4px 0 0; }
 .plan-form-actions {
   position: sticky;
@@ -3124,52 +3150,91 @@ function parseExerciseVideoUrl(value) {
 
 
 const PLAN_EQUIPMENT = { gym: 'Full gym', dumbbells: 'Dumbbells', bodyweight: 'No equipment' };
-const PLAN_GOALS = { gain: 'Build muscle', lose: 'Lose fat', both: 'Build muscle and lose fat' };
+const PLAN_GOALS = { gain: 'Build muscle', strength: 'Get stronger', lose: 'Lose fat', both: 'Build muscle and lose fat' };
+const PLAN_STYLES = { balanced: 'No preference', machines: 'Machines and cables', free: 'Free weights', bodyweight: 'Bodyweight first' };
+const PLAN_FOCUSES = {
+  balanced: { label: 'Balanced training', muscles: [] },
+  upper: { label: 'Chest, back and shoulders', muscles: ['chest', 'back', 'shoulders'] },
+  lower: { label: 'Glutes and legs', muscles: ['glutes', 'quads', 'hamstrings'] },
+  arms: { label: 'Arms', muscles: ['biceps', 'triceps'] },
+  core: { label: 'Core', muscles: ['abs'] }
+};
 const PLAN_MINUTES = [20, 30, 45, 60, 75];
 const DEFAULT_PLAN = { days: [1, 3, 5], equipment: 'gym', minutes: 45, avoid: [] };
 
+const MACHINE_MOVEMENTS = new Set(('cmp cfly pck lhc lt cr sao clr csr lat_kneel fp cable_lr rrf up_row preacher cable_curl pd rope_ext kickback lp hack_sq le lc cable_kick abductor cf seated_cf leg_press_cf donkey_cf cc woodchopper').split(' '));
+const TECHNICAL_MOVEMENTS = new Set(['pu_pull', 'cdp', 'fsq', 'dl', 'sl_deadlift', 'good_morning', 'nordic', 'pike_pushup']);
+const PROGRESSION_STEPS = new Set(['reps', 'advance', 'ease']);
+
 const MOVEMENTS = {
   knee: {
-    gym: ['lp', 'sq', 'goblet', 'le'], dumbbells: ['goblet', 'lunge'], bodyweight: ['air_squat', 'reverse_lunge']
+    gym: ['lp', 'sq', 'goblet', 'hack_sq', 'fsq', 'b_split', 'lunge', 'air_squat', 'reverse_lunge'],
+    dumbbells: ['goblet', 'lunge', 'air_squat', 'reverse_lunge'], bodyweight: ['air_squat', 'reverse_lunge']
   },
   hinge: {
-    gym: ['db_rdl', 'rd', 'lc', 'glute_bridge'], dumbbells: ['db_rdl', 'glute_bridge'], bodyweight: ['glute_bridge', 'heel_walkout']
+    gym: ['db_rdl', 'rd', 'lc', 'glute_bridge', 'dl', 'sl_deadlift', 'heel_walkout'],
+    dumbbells: ['db_rdl', 'glute_bridge', 'heel_walkout'], bodyweight: ['glute_bridge', 'heel_walkout']
   },
   press: {
-    gym: ['cmp', 'bp', 'dbp', 'pu'], dumbbells: ['db_floor_press', 'pu'], bodyweight: ['knee_pushup', 'pu']
+    gym: ['cmp', 'bp', 'dbp', 'pu', 'ip', 'ibp', 'dec_bp', 'db_floor_press', 'knee_pushup'],
+    dumbbells: ['db_floor_press', 'pu', 'knee_pushup'], bodyweight: ['knee_pushup', 'pu']
   },
   pull: {
-    gym: ['cr', 'lt', 'csr', 'br'], dumbbells: ['db_braced_row'], bodyweight: ['prone_w', 'reverse_snow_angel']
+    gym: ['cr', 'lt', 'csr', 'br', 'tbr', 'dbr', 'clr', 'lat_kneel', 'pu_pull', 'db_braced_row', 'prone_w', 'reverse_snow_angel'],
+    dumbbells: ['db_braced_row', 'prone_w', 'reverse_snow_angel'], bodyweight: ['prone_w', 'reverse_snow_angel']
   },
   pullExtra: {
-    gym: ['lt', 'sao', 'cr'], dumbbells: [], bodyweight: ['reverse_snow_angel', 'prone_w']
+    gym: ['lt', 'sao', 'cr', 'lat_kneel', 'pu_pull'],
+    dumbbells: ['db_braced_row'], bodyweight: ['reverse_snow_angel', 'prone_w']
   },
   shoulder: {
-    gym: ['dsp', 'lr', 'cable_lr'], dumbbells: ['lr', 'fr'], bodyweight: ['pike_pushup', 'prone_w']
+    gym: ['dsp', 'lr', 'cable_lr', 'sp', 'fp', 'ar', 'rrf', 'shrug', 'up_row', 'fr', 'pike_pushup'],
+    dumbbells: ['lr', 'fr', 'pike_pushup'], bodyweight: ['pike_pushup', 'prone_w']
   },
   glute: {
-    gym: ['ht', 'abductor', 'glute_bridge'], dumbbells: ['glute_bridge', 'lunge'], bodyweight: ['glute_bridge', 'reverse_lunge']
+    gym: ['ht', 'abductor', 'glute_bridge', 'cable_kick', 'step_up'],
+    dumbbells: ['glute_bridge', 'lunge'], bodyweight: ['glute_bridge', 'reverse_lunge']
   },
   calf: {
-    gym: ['seated_cf', 'leg_press_cf', 'floor_calf_raise'], dumbbells: ['floor_calf_raise'], bodyweight: ['floor_calf_raise']
+    gym: ['seated_cf', 'leg_press_cf', 'floor_calf_raise', 'cf', 'donkey_cf'],
+    dumbbells: ['floor_calf_raise'], bodyweight: ['floor_calf_raise']
   },
   core: {
-    gym: ['cc', 'dead_bug'], dumbbells: ['dead_bug'], bodyweight: ['dead_bug']
+    gym: ['cc', 'dead_bug', 'woodchopper', 'hl', 'dec_crunch', 'r_twist'],
+    dumbbells: ['dead_bug', 'r_twist'], bodyweight: ['dead_bug']
   },
   biceps: {
-    gym: ['hc', 'cable_curl'], dumbbells: ['hc'], bodyweight: []
+    gym: ['hc', 'cable_curl', 'bc', 'inc_curl', 'preacher', 'conc_curl', 'spider_curl'],
+    dumbbells: ['hc'], bodyweight: []
   },
   triceps: {
-    gym: ['pd', 'rope_ext'], dumbbells: ['oe'], bodyweight: ['knee_pushup']
+    gym: ['pd', 'rope_ext', 'oe', 'sk_crusher', 'cgbp', 'kickback', 'tricep_dips'],
+    dumbbells: ['oe', 'kickback'], bodyweight: ['knee_pushup']
+  },
+  chest: {
+    gym: ['pck', 'cfly', 'dfly', 'lhc', 'cdp', 'ip'],
+    dumbbells: ['db_floor_press', 'pu'], bodyweight: ['pu', 'knee_pushup']
+  },
+  quads: {
+    gym: ['le', 'b_split', 'goblet', 'lunge'],
+    dumbbells: ['goblet', 'lunge'], bodyweight: ['air_squat', 'reverse_lunge']
+  },
+  hamstrings: {
+    gym: ['lc', 'db_rdl', 'rd', 'good_morning', 'nordic'],
+    dumbbells: ['db_rdl', 'heel_walkout'], bodyweight: ['heel_walkout']
+  },
+  forearms: {
+    gym: ['farmers_walk', 'wc', 'rev_curl', 'rev_wc', 'wrist_roller'],
+    dumbbells: ['farmers_walk'], bodyweight: []
   }
 };
 
 const FOCUS = {
-  full: ['Full body', ['knee', 'press', 'pull', 'hinge'], ['shoulder', 'core', 'calf', 'biceps', 'triceps', 'glute']],
-  upper: ['Upper body', ['press', 'pull', 'shoulder'], ['biceps', 'triceps', 'core']],
-  lower: ['Lower body', ['knee', 'hinge', 'glute'], ['calf', 'core']],
-  push: ['Push', ['press', 'shoulder', 'triceps'], ['core']],
-  pull: ['Pull', ['pull', 'biceps'], ['pullExtra', 'core']]
+  full: ['Full body', ['knee', 'press', 'pull', 'hinge'], ['shoulder', 'core', 'calf', 'biceps', 'triceps', 'glute', 'chest', 'pullExtra', 'quads', 'hamstrings', 'forearms']],
+  upper: ['Upper body', ['press', 'pull', 'shoulder'], ['biceps', 'triceps', 'core', 'chest', 'pullExtra', 'forearms']],
+  lower: ['Lower body', ['knee', 'hinge', 'glute'], ['calf', 'core', 'quads', 'hamstrings']],
+  push: ['Push', ['press', 'shoulder', 'triceps'], ['core', 'chest']],
+  pull: ['Pull', ['pull', 'biceps'], ['pullExtra', 'core', 'forearms']]
 };
 const PLAN_EXERCISE_IDS = new Set(Object.values(MOVEMENTS).flatMap(slot => Object.values(slot).flat()));
 
@@ -3180,6 +3245,11 @@ function normalizePlan(value) {
   if (!days.length || days.length > 6 || !Object.hasOwn(PLAN_EQUIPMENT, value.equipment) || !PLAN_MINUTES.includes(value.minutes)) return null;
   const avoid = Array.isArray(value.avoid) ? [...new Set(value.avoid)].filter(id => PLAN_EXERCISE_IDS.has(id)).sort() : [];
   const plan = { days, equipment: value.equipment, minutes: value.minutes, avoid };
+  if (value.style !== 'balanced' && Object.hasOwn(getPlanStyles(plan.equipment), value.style)) plan.style = value.style;
+  const favorites = Array.isArray(value.favorites)
+    ? [...new Set(value.favorites)].filter(id => PLAN_EXERCISE_IDS.has(id) && !avoid.includes(id)).sort()
+    : [];
+  if (favorites.length) plan.favorites = favorites;
   if (value.source === 'own') plan.source = 'own';
   return plan;
 }
@@ -3190,7 +3260,20 @@ function getPlanExerciseOptions(equipment) {
 }
 
 function getPlanGoal(profile) {
-  return profile?.o === 'lose' || profile?.o === 'gain' ? profile.o : 'both';
+  return Object.hasOwn(PLAN_GOALS, profile?.o) ? profile.o : 'both';
+}
+
+function getPlanStyles(equipment) {
+  if (equipment === 'gym') return PLAN_STYLES;
+  const { balanced, free, bodyweight } = PLAN_STYLES;
+  return equipment === 'dumbbells' ? { balanced, free, bodyweight } : { balanced };
+}
+
+function getPlanFocus(priorities = []) {
+  return Object.keys(PLAN_FOCUSES).find(key => {
+    const muscles = PLAN_FOCUSES[key].muscles;
+    return priorities.length === muscles.length && muscles.every(muscle => priorities.includes(muscle));
+  }) || 'custom';
 }
 
 function sessionSplit(days) {
@@ -3203,59 +3286,124 @@ function sessionSplit(days) {
   return ['push', 'pull', 'lower', 'push', 'pull', 'lower'];
 }
 
-function buildPlanDay(plan, profile, focus, index, variation) {
+function getRecentWorkingSets(sessions, date) {
+  const cutoff = new Date(date);
+  cutoff.setDate(cutoff.getDate() - 42);
+  const first = getLocalDate(cutoff);
+  const last = getLocalDate(date);
+  const recent = (sessions || []).filter(session => session.d >= first && session.d <= last)
+    .sort((a, b) => b.d.localeCompare(a.d) || (b.start || 0) - (a.start || 0));
+  const history = new Map();
+  for (const session of recent) {
+    const exercises = new Map();
+    for (const set of session.sets) {
+      if (set.type === 'warmup' || !PLAN_EXERCISE_IDS.has(set.ex) || (history.get(set.ex)?.length || 0) >= 2) continue;
+      if (!exercises.has(set.ex)) exercises.set(set.ex, []);
+      exercises.get(set.ex).push(set);
+    }
+    for (const [id, sets] of exercises) {
+      if (!history.has(id)) history.set(id, []);
+      history.get(id).push(sets);
+    }
+  }
+  return history;
+}
+
+function nextRepTarget(target, history) {
+  const [last, previous] = history || [];
+  const required = Math.min(2, target.sets);
+  if (!last || last.length < required) return null;
+  const load = last[0].w;
+  if (target.bodyweight !== (load === 0) || last.some(set => set.w !== load)) return null;
+  const twoAtLoad = previous?.length >= required && previous.every(set => set.w === load);
+  const weakest = Math.min(...last.map(set => set.r));
+  if (twoAtLoad && weakest >= target.max && previous.every(set => set.r >= target.max)) {
+    return { step: 'advance', reps: target.bodyweight ? target.max : target.min };
+  }
+  if (twoAtLoad && last.every(set => set.r < target.min) && previous.every(set => set.r < target.min)) {
+    return { step: 'ease', reps: target.min };
+  }
+  return weakest >= target.min && weakest < target.max ? { step: 'reps', reps: weakest + 1 } : null;
+}
+
+function movementStyle(id, equipment) {
+  if (equipment === 'bodyweight' || DEFAULT_EXERCISES[id].weightFactor === 0 || id === 'glute_bridge') return 'bodyweight';
+  if (equipment === 'gym' && MACHINE_MOVEMENTS.has(id)) return 'machines';
+  return 'free';
+}
+
+function buildPlanDay(plan, profile, focus, index, variation, history) {
   const [name, required, optional] = FOCUS[focus];
   const novice = profile?.l === 'b';
   const goal = getPlanGoal(profile);
   const priorities = new Set(profile?.pri);
+  const favorites = new Set(plan.favorites);
   const exclusions = new Set(plan.avoid);
   const targets = {};
   let seconds = 4 * 60; // warm-up allowance
   const limit = plan.minutes * 60;
   const plannedActivity = goal === 'lose' && plan.minutes >= 30 ? 10 : 0;
   const strengthLimit = limit - plannedActivity * 60;
-  const volumeReserve = goal === 'gain' ? (novice ? 135 : 270) : 0;
+  const volumeReserve = goal === 'gain' ? (novice ? 100 : 195) : goal === 'strength' ? 100 : 0;
   let accessories = 0;
 
+  const score = id => {
+    const exercise = DEFAULT_EXERCISES[id];
+    const practice = history.get(id)?.length || 0;
+    const unfamiliar = novice && !practice && TECHNICAL_MOVEMENTS.has(id);
+    const muscleFit = priorities.has(exercise.primary) ? 8 : exercise.secondary.some(muscle => priorities.has(muscle)) ? 1 : 0;
+    return (favorites.has(id) ? 12 : 0) + muscleFit +
+      (movementStyle(id, plan.equipment) === plan.style ? 4 : 0) + practice - (unfamiliar ? 3 : 0);
+  };
   const candidates = slot => {
     const pool = MOVEMENTS[slot][plan.equipment].filter(id => !exclusions.has(id));
     // Keep beginner movements stable so there is a consistent baseline to practice.
     const offset = novice || pool.length === 0 ? 0 : (variation + Number(slot === 'press' && plan.equipment === 'bodyweight')) % pool.length;
-    return [...pool.slice(offset), ...pool.slice(0, offset)].sort((a, b) =>
-      Number(priorities.has(DEFAULT_EXERCISES[b].primary)) - Number(priorities.has(DEFAULT_EXERCISES[a].primary)));
+    return [...pool.slice(offset), ...pool.slice(0, offset)].sort((a, b) => score(b) - score(a));
   };
-  const preferred = optional.slice().sort((a, b) =>
-    Number(candidates(b).some(id => priorities.has(DEFAULT_EXERCISES[id].primary))) -
-    Number(candidates(a).some(id => priorities.has(DEFAULT_EXERCISES[id].primary))));
-
-  for (const slot of [...required, ...preferred]) {
-    const main = required.includes(slot);
-    if (!main && accessories >= (novice ? 2 : 3)) continue;
-    const pool = candidates(slot);
-    const id = pool.find(option => !Object.hasOwn(targets, option));
-    if (!id) continue;
-    const rest = main && plan.minutes >= 30 && !(plannedActivity && plan.minutes === 30) ? 90 : 60;
-    const cost = 2 * (45 + rest) + 30;
-    if (seconds + cost > (main ? limit : strengthLimit - volumeReserve)) continue;
+  const add = (id, main) => {
+    if (!id) return false;
+    const bodyweight = plan.equipment === 'bodyweight' || DEFAULT_EXERCISES[id].weightFactor === 0 ||
+      (id === 'glute_bridge' && plan.style === 'bodyweight');
+    const strengthWork = main && goal === 'strength' && !bodyweight;
+    const rest = main && strengthLimit >= 30 * 60 ? (strengthWork && !novice ? 120 : 90) : 60;
+    // One transition per movement and rest between working sets.
+    const fullCost = 2 * 45 + rest + 45;
+    const interest = favorites.has(id) || priorities.has(DEFAULT_EXERCISES[id].primary);
+    const normalLimit = main ? strengthLimit : strengthLimit - volumeReserve;
+    const sets = seconds + fullCost <= normalLimit ? 2
+      : (main || interest) && seconds + 90 <= strengthLimit ? 1 : 0;
+    if (!sets) return false;
     targets[id] = {
-      sets: 2,
-      min: main ? (novice ? 8 : 6) : 10,
-      max: main ? 12 : 15,
+      sets,
+      min: strengthWork ? (novice ? 6 : 5) : main ? (novice ? 8 : 6) : 10,
+      max: strengthWork ? (novice ? 10 : 8) : main ? 12 : 15,
       rest,
-      bodyweight: plan.equipment === 'bodyweight' || DEFAULT_EXERCISES[id].weightFactor === 0
+      bodyweight
     };
-    if (!main) accessories++;
-    seconds += cost;
+    seconds += sets === 2 ? fullCost : 90;
+    return true;
+  };
+
+  for (const slot of required) add(candidates(slot).find(id => !Object.hasOwn(targets, id)), true);
+  const accessoriesByInterest = optional.map(slot => candidates(slot))
+    .sort((a, b) => (b[0] ? score(b[0]) : -1) - (a[0] ? score(a[0]) : -1));
+  for (const pool of accessoriesByInterest) {
+    if (accessories >= (novice ? 2 : 3)) break;
+    if (add(pool.find(id => !Object.hasOwn(targets, id)), false)) accessories++;
   }
 
   // Add volume to the chosen training priorities within the time budget.
   const ordered = Object.keys(targets).sort((a, b) =>
-    Number(priorities.has(DEFAULT_EXERCISES[b].primary)) - Number(priorities.has(DEFAULT_EXERCISES[a].primary)));
+    Number(priorities.has(DEFAULT_EXERCISES[b].primary)) - Number(priorities.has(DEFAULT_EXERCISES[a].primary)) ||
+    Number(favorites.has(b)) - Number(favorites.has(a)));
   let addedSets = 0;
   for (const id of ordered) {
     const target = targets[id];
     const priority = priorities.has(DEFAULT_EXERCISES[id].primary);
-    const allowed = goal === 'gain' ? (!novice || addedSets < 1) : goal === 'both' && priority && !novice;
+    const allowed = goal === 'gain' ? (!novice || addedSets < 1)
+      : goal === 'strength' ? (target.min <= 6 && (!novice || addedSets < 1))
+      : goal === 'both' && priority && !novice;
     const cost = 45 + target.rest;
     if (!allowed || seconds + cost > strengthLimit) continue;
     target.sets++;
@@ -3264,6 +3412,10 @@ function buildPlanDay(plan, profile, focus, index, variation) {
   }
 
   const ids = Object.keys(targets);
+  for (const id of ids) {
+    const next = nextRepTarget(targets[id], history.get(id));
+    if (next) targets[id].next = next;
+  }
   const activity = ids.length && plannedActivity && seconds + plannedActivity * 60 <= limit ? plannedActivity : 0;
   return {
     name: `${name} · Day ${index + 1}`,
@@ -3272,15 +3424,28 @@ function buildPlanDay(plan, profile, focus, index, variation) {
   };
 }
 
-function getPersonalizedWeek(state) {
+function getPersonalizedWeek(state, date = new Date()) {
   const plan = normalizePlan(state.plan);
   if (!plan || !state.p) return [];
   const split = sessionSplit(plan.days);
+  const history = getRecentWorkingSets(state.s, date);
   return plan.days.map((day, index) => {
     const focus = split[index];
     const variation = split.slice(0, index).filter(item => item === focus).length;
-    return { day, ...buildPlanDay(plan, state.p, focus, index, variation) };
+    return { day, ...buildPlanDay(plan, state.p, focus, index, variation, history) };
   });
+}
+
+function describePlanProgression(target) {
+  const next = target?.next;
+  if (!next) return '';
+  if (next.step === 'reps') return `Next target: ${next.reps} reps at your last working weight, if you can keep good form.`;
+  if (next.step === 'ease') return target.bodyweight
+    ? 'You were below the rep range in your last two sessions. Try fewer reps or an easier variation while you build up.'
+    : `You were below the rep range in your last two sessions. Consider a lighter weight and aim for ${next.reps} controlled reps.`;
+  return target.bodyweight
+    ? 'You reached the top of the range twice. If those sets felt controlled, try a harder variation.'
+    : `You reached the top of the range twice. If those sets felt controlled, try your smallest weight increase and aim for ${next.reps} reps.`;
 }
 
 function getTrainingSchedule(state, date = new Date()) {
@@ -3318,7 +3483,11 @@ function cleanPlanTargets(raw, exerciseIds) {
     Number.isInteger(target.min) && Number.isInteger(target.max) && target.min > 0 && target.max >= target.min &&
     target.max <= 100 && Number.isInteger(target.rest) && target.rest >= 5 && target.rest <= 900 &&
     typeof target.bodyweight === 'boolean'
-  ).map(([id, { sets, min, max, rest, bodyweight }]) => [id, { sets, min, max, rest, bodyweight }]));
+  ).map(([id, { sets, min, max, rest, bodyweight, next }]) => [id, {
+    sets, min, max, rest, bodyweight,
+    ...(PROGRESSION_STEPS.has(next?.step) && Number.isInteger(next.reps) && next.reps >= min && next.reps <= max
+      ? { next: { step: next.step, reps: next.reps } } : {})
+  }]));
 }
 
 
@@ -5717,10 +5886,10 @@ function resolveAssistantReply(query, followup = null) {
     return { response: 'In **Exercises**, search by name or muscle and tap a muscle button to narrow the list. **Clear filters** brings back the full library.', source: 'app' };
   }
   if (/\b(fat loss|lose fat|lose weight|weight loss)\b/.test(norm)) {
-    return { response: 'In **Today → Browse training plans**, choose **Fat loss** and enter the time and equipment you have. IronLog keeps resistance training in the plan and may schedule optional activity. Fat loss also depends on sustaining a calorie deficit over time.', source: 'app' };
+    return { response: 'In **Today → Browse training plans**, choose **Lose fat** and enter the time and equipment you have. IronLog keeps resistance training in the plan and may schedule optional activity. Fat loss also depends on sustaining a calorie deficit over time.', source: 'app' };
   }
   if (/\b(muscle growth|muscle gain|gain muscle|build muscle|hypertrophy)\b/.test(norm) && /\b(plan|routine|workout)\b/.test(norm)) {
-    return { response: 'In **Today → Browse training plans**, choose **Muscle gain**. Set your experience, days, equipment, and session length, then preview the week. The plan shows working sets, rep ranges, and rest. Track your reps and increase the load when you consistently reach the top of the range with good form.', source: 'app' };
+    return { response: 'In **Today → Browse training plans**, choose **Build muscle**. Pick the areas you want to focus on and the training style you enjoy. The plan shows the exercises, sets, and reps. Log your sets to see progression suggestions.', source: 'app' };
   }
   const schedule = resolveWorkoutScheduleQuery(query);
   return schedule ? { response: schedule, source: 'schedule', action: 'today' } : null;
@@ -7098,6 +7267,8 @@ function readPlanPreferences(form) {
     days: [...form.querySelectorAll('input[name="trainingDay"]:checked')].map(input => Number(input.value)),
     equipment: $('planEquipment').value,
     minutes: Number($('planMinutes').value),
+    style: $('planStyle').value,
+    favorites: [...form.querySelectorAll('input[name="favoriteExercise"]:checked')].map(input => input.value),
     avoid: [...form.querySelectorAll('input[name="avoidPlanExercise"]:checked')].map(input => input.value)
   });
 }
@@ -7108,7 +7279,10 @@ function renderPlanSessions(week, expandedDays = []) {
       <summary><strong>${PLAN_WEEKDAYS[day.day]}</strong> · ${day.name.split(' · ')[0]}${day.ids.length ? ` · about ${day.minutes} min` : ''}</summary>
       ${day.ids.length ? `<ul>${day.ids.map(id => {
         const target = day.targets[id];
-        return `<li><b>${escapeMarkup(DEFAULT_EXERCISES[id].name)}</b><span>${target.sets} × ${formatRepRange(target)} reps · ${target.rest}s rest</span></li>`;
+        return `<li>
+          <div><b>${escapeMarkup(DEFAULT_EXERCISES[id].name)}</b>${target.next ? `<small class="plan-next">Based on your recent sets</small>` : ''}</div>
+          <span>${target.sets} × ${formatRepRange(target)} reps · ${target.rest}s rest</span>
+        </li>`;
       }).join('')}</ul>${day.activity ? `<p class="mu-sm">Optional activity · ${day.activity} min</p>` : ''}`
         : '<p class="mu-sm">No exercises match these preferences.</p>'}
     </details>`).join('');
@@ -7126,7 +7300,7 @@ function renderTrainingWeek(state) {
   return `<details class="plan-week">
     <summary>Weekly plan · ${PLAN_GOALS[getPlanGoal(state.p)]}</summary>
     ${renderPlanSessions(getPersonalizedWeek(state))}
-    <p class="mu-sm">Choose priority muscles in Body to influence your plan.</p>
+    <p class="mu-sm">Update your focus and exercise preferences in <strong>Personalize plan</strong>.</p>
   </details>`;
 }
 
@@ -7275,8 +7449,10 @@ function renderTodayView() {
       const suggestedDisplayVal = lastSuggestedKg === null ? '' : weightInputValue(lastSuggestedKg, unit);
       const stepVal = unit === 'lbs' ? '5' : '1.25';
       const suggestedReps = target
-        ? Math.min(target.max, Math.max(target.min, workingSets.at(-1)?.r ?? recentWorkingSet?.r ?? target.min))
+        ? Math.min(target.max, Math.max(target.min, workingSets.at(-1)?.r ??
+          (target.next?.step === 'reps' ? target.next.reps : recentWorkingSet?.r) ?? target.min))
         : (previousSet?.r ?? workingSets.at(-1)?.r ?? 10);
+      const progression = describePlanProgression(target);
 
       html += `
         <div class="c">
@@ -7301,6 +7477,7 @@ function renderTodayView() {
             ${recoveryByMuscle.get(ex.primary).status === 'red' ? '<span class="t t-yl">Recently trained</span>' : ''}
           </div>
           ${previousSet ? `<p class="previous-set">Last session <b>${setLabel(previousSet, unit)}</b> <span>${previous.date}</span></p>` : ''}
+          ${progression ? `<p class="plan-progression">${escapeMarkup(progression)}</p>` : ''}
 
           <!-- Logged Sets Chips -->
           <div>
@@ -7394,6 +7571,7 @@ function renderTodayView() {
       ${renderTrainingWeek(state)}
       <div class="data-actions routine-actions">
         <button class="g sm" onclick="IronLog.openRoutineList()">My routines</button>
+        ${state.plan && state.plan.source !== 'own' ? '<button class="g sm" onclick="IronLog.openPlanSettings()">Personalize plan</button>' : ''}
         <button class="g sm" onclick="IronLog.openPlanChooser()">Browse training plans</button>
       </div>
     </section>`;
@@ -7592,7 +7770,7 @@ function renderBodyView() {
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:6px">
         ${MUSCLE_GROUPS.map(m => `
-          <button class="${currentPri.includes(m) ? '' : 'g'} sm" onclick="IronLog.toggleMusclePriority('${m}')">
+          <button class="${currentPri.includes(m) ? '' : 'g'} sm" aria-pressed="${currentPri.includes(m)}" onclick="IronLog.toggleMusclePriority('${m}')">
             ${currentPri.includes(m) ? '★ ' : ''}${m}
           </button>
         `).join('')}
@@ -8066,8 +8244,12 @@ function renderSettingsView() {
 
   html += `
     <div class="c">
-      <div class="r sb"><h2>Training plan</h2><button class="g sm" onclick="IronLog.openPlanChooser()">Browse training plans</button></div>
+      <h2>Training plan</h2>
       ${renderTrainingWeek(state)}
+      <div class="data-actions routine-actions">
+        ${state.plan && state.plan.source !== 'own' ? '<button class="g sm" onclick="IronLog.openPlanSettings()">Personalize plan</button>' : ''}
+        <button class="g sm" onclick="IronLog.openPlanChooser()">Browse training plans</button>
+      </div>
     </div>
     <div class="c">
       <h2>Preferences</h2>
@@ -8179,9 +8361,8 @@ function renderSettingsView() {
           <div>
             <label for="ed_goal">Primary Goal</label>
             <select id="ed_goal">
-              <option value="gain" ${state.p.o === 'gain' ? 'selected' : ''}>Build Muscle</option>
-              <option value="lose" ${state.p.o === 'lose' ? 'selected' : ''}>Lose Fat</option>
-              <option value="both" ${['both', 'maintain'].includes(state.p.o) ? 'selected' : ''}>Build muscle and lose fat</option>
+              ${Object.entries(PLAN_GOALS).map(([id, label]) =>
+                `<option value="${id}" ${getPlanGoal(state.p) === id ? 'selected' : ''}>${label}</option>`).join('')}
             </select>
           </div>
           <div>
@@ -8503,6 +8684,7 @@ window.IronLog = {
       ? { ...DEFAULT_PLAN, days: [weekday, (weekday + 2) % 7, (weekday + 4) % 7] }
       : DEFAULT_PLAN);
     const goal = getPlanGoal(profile);
+    const focus = getPlanFocus(profile.pri);
     const choices = [...new Set(Object.keys(PLAN_EQUIPMENT).flatMap(getPlanExerciseOptions))]
       .sort((a, b) => DEFAULT_EXERCISES[a].name.localeCompare(DEFAULT_EXERCISES[b].name));
     openModal(`
@@ -8517,7 +8699,33 @@ window.IronLog = {
               `<option value="${id}" ${id === profile.l ? 'selected' : ''}>${name}</option>`).join('')}</select></div>
         </div>
         ${renderPlanPreferences(plan)}
+        <div class="gr plan-preferences plan-personalization">
+          <div><label for="planFocus">What do you want to build?</label>
+            <select id="planFocus">${Object.entries(PLAN_FOCUSES).map(([id, item]) =>
+              `<option value="${id}" ${id === focus ? 'selected' : ''}>${item.label}</option>`).join('')}
+              <option value="custom" ${focus === 'custom' ? 'selected' : ''}>My own muscle priorities</option>
+            </select></div>
+          <div><label for="planStyle">How do you like to train?</label>
+            <select id="planStyle"></select></div>
+        </div>
+        <details class="plan-week" id="planMuscleDetails">
+          <summary>Choose individual muscles</summary>
+          <p class="mu-sm">Priority muscles get first pick for extra work when time and equipment allow.</p>
+          <div class="plan-muscle-options">${MUSCLE_GROUPS.map(muscle => `
+            <label><input type="checkbox" name="planMuscle" value="${muscle}" ${profile.pri.includes(muscle) ? 'checked' : ''}>
+              <span>${muscle}</span></label>`).join('')}</div>
+        </details>
         <p id="planBodyweightNote" class="mu-sm" hidden>At home without equipment, upper-back work uses floor exercises.</p>
+        <details class="plan-week">
+          <summary>Favorite exercises</summary>
+          <p class="mu-sm">IronLog favors these whenever they fit the day’s workout and equipment.</p>
+          <label for="planFavoriteSearch">Find favorites</label>
+          <input id="planFavoriteSearch" type="search" placeholder="Search exercises" autocomplete="off">
+          <div class="plan-avoid">${choices.map(id => `<label data-plan-exercise="${id}" data-plan-favorite>
+            <input type="checkbox" name="favoriteExercise" value="${id}" aria-label="Prefer ${escapeMarkup(DEFAULT_EXERCISES[id].name)}" ${plan.favorites?.includes(id) ? 'checked' : ''}>
+            ${escapeMarkup(DEFAULT_EXERCISES[id].name)}</label>`).join('')}</div>
+          <p id="planFavoriteEmpty" class="mu-sm" hidden>No exercises match this search.</p>
+        </details>
         <details class="plan-week">
           <summary>Exercises to leave out</summary>
           <div class="plan-avoid">${choices.map(id => `<label data-plan-exercise="${id}">
@@ -8527,6 +8735,7 @@ window.IronLog = {
         <section class="plan-week plan-preview" aria-labelledby="planPreviewHeading">
           <h3 id="planPreviewHeading">Your week at a glance</h3>
           <p id="planPreviewStatus" class="mu-sm" aria-live="polite"></p>
+          <p id="planPreviewFocus" class="mu-sm" hidden></p>
           <div id="planPreviewDays"></div>
         </section>
         ${state.a ? '<p class="mu-sm">Your active workout keeps its current exercises and targets.</p>' : ''}
@@ -8534,17 +8743,47 @@ window.IronLog = {
           <button class="g" type="button" onclick="IronLog.closeModal()">Cancel</button></div>
       </form>`);
     const form = $('personalPlanForm');
+    const style = $('planStyle');
+    const styleByEquipment = { [plan.equipment]: plan.style || 'balanced' };
+    let currentEquipment;
+    const muscles = [...form.querySelectorAll('[name="planMuscle"]')];
+    const priorities = () => muscles.filter(input => input.checked).map(input => input.value);
+    const updateChoices = equipment => {
+      const available = new Set(getPlanExerciseOptions(equipment));
+      const avoided = new Set([...form.querySelectorAll('input[name="avoidPlanExercise"]:checked')].map(input => input.value));
+      const words = exerciseSearchWords($('planFavoriteSearch').value);
+      let matchingFavorites = 0;
+      for (const label of form.querySelectorAll('[data-plan-exercise]')) {
+        const id = label.dataset.planExercise;
+        label.hidden = !available.has(id) ||
+          (label.hasAttribute('data-plan-favorite') && (avoided.has(id) || !matchesExerciseSearch(DEFAULT_EXERCISES[id], words)));
+        if (!label.hidden && label.hasAttribute('data-plan-favorite')) matchingFavorites++;
+      }
+      $('planFavoriteEmpty').hidden = matchingFavorites > 0;
+    };
     const updatePreview = () => {
       const equipment = $('planEquipment').value;
-      const available = new Set(getPlanExerciseOptions(equipment));
+      if (equipment !== currentEquipment) {
+        style.innerHTML = Object.entries(getPlanStyles(equipment)).map(([id, label]) =>
+          `<option value="${id}" ${styleByEquipment[equipment] === id ? 'selected' : ''}>${label}</option>`).join('');
+        currentEquipment = equipment;
+      }
       $('planBodyweightNote').hidden = equipment !== 'bodyweight';
-      for (const label of form.querySelectorAll('[data-plan-exercise]')) label.hidden = !available.has(label.dataset.planExercise);
+      updateChoices(equipment);
       const nextPlan = readPlanPreferences(form);
-      const p = { ...(getState().p || profile), o: $('planGoal').value, l: $('planExperience').value };
-      const week = getPersonalizedWeek({ p, plan: nextPlan });
+      const now = getState();
+      const p = { ...(now.p || profile), o: $('planGoal').value, l: $('planExperience').value, pri: priorities() };
+      const week = getPersonalizedWeek({ ...now, p, plan: nextPlan });
       const problem = !nextPlan ? 'Choose one to six training days.'
         : week.some(day => !day.ids.length) ? 'Allow more exercises so every training day has a workout.' : '';
       $('planPreviewStatus').textContent = problem || `${PLAN_GOALS[p.o]} · ${week.length} ${week.length === 1 ? 'workout' : 'workouts'} per week`;
+      const focusStatus = $('planPreviewFocus');
+      focusStatus.hidden = !p.pri.length;
+      const focusMuscles = PLAN_FOCUSES[$('planFocus').value]?.muscles || p.pri;
+      const selectedMuscles = new Set(week.flatMap(day => day.ids.map(id => DEFAULT_EXERCISES[id].primary)));
+      const limited = focusMuscles.filter(muscle => !selectedMuscles.has(muscle));
+      focusStatus.textContent = focusMuscles.length ? `Focus: ${focusMuscles.join(', ')}.${
+        !problem && limited.length ? ` No direct exercise for ${limited.join(', ')} fits these preferences this week.` : ''}` : '';
       const preview = $('planPreviewDays');
       const expandedDays = [...preview.querySelectorAll('details[open]')].map(day => Number(day.dataset.planDay));
       if (week.length && (!preview.children.length ||
@@ -8555,7 +8794,17 @@ window.IronLog = {
       form.querySelector('[type="submit"]').disabled = Boolean(problem);
       return problem ? null : { plan: nextPlan, profile: p };
     };
-    form.addEventListener('change', updatePreview);
+    $('planFavoriteSearch').addEventListener('input', () => updateChoices($('planEquipment').value));
+    form.addEventListener('change', event => {
+      if (event.target === style) styleByEquipment[currentEquipment] = style.value;
+      if (event.target.id === 'planFocus') {
+        const preset = PLAN_FOCUSES[event.target.value];
+        if (preset) muscles.forEach(input => { input.checked = preset.muscles.includes(input.value); });
+        else $('planMuscleDetails').open = true;
+      }
+      if (event.target.name === 'planMuscle') $('planFocus').value = getPlanFocus(priorities());
+      updatePreview();
+    });
     form.addEventListener('submit', event => {
       event.preventDefault();
       if ((!getState().p) !== settingUp) return closeModal();

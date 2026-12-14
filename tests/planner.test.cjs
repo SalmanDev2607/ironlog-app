@@ -18,14 +18,14 @@ test('goal and experience affect the working sets and optional activity', async 
 });
 
 test('plans honor equipment, excluded exercises, available days, and session length', async () => {
-  const { DEFAULT_PLAN, PLAN_EQUIPMENT, PLAN_MINUTES, getPlanExerciseOptions, getPersonalizedWeek, getTrainingSchedule } = await planner;
+  const { DEFAULT_PLAN, PLAN_EQUIPMENT, PLAN_GOALS, PLAN_MINUTES, getPlanExerciseOptions, getPersonalizedWeek, getTrainingSchedule } = await planner;
   const { DEFAULT_EXERCISES } = await exercises;
   for (const equipment of Object.keys(PLAN_EQUIPMENT)) {
     const allowed = getPlanExerciseOptions(equipment);
     assert.ok(allowed.every(id => Object.hasOwn(DEFAULT_EXERCISES, id)));
     for (const minutes of PLAN_MINUTES) {
       for (const days of [[1], [0, 1], [1, 3, 5], [1, 2, 4, 5], [1, 2, 3, 4, 5, 6]]) {
-        for (const o of ['gain', 'lose', 'both']) {
+        for (const o of Object.keys(PLAN_GOALS)) {
           const state = { plan: { equipment, minutes, days, avoid: [allowed[0]] }, p: { o, l: 'b', pri: ['shoulders'] } };
           const week = getPersonalizedWeek(state);
           assert.equal(week.length, days.length);
@@ -52,13 +52,53 @@ test('plans honor equipment, excluded exercises, available days, and session len
 });
 
 test('priority muscles affect the generated exercise list within the time budget', async () => {
-  const { DEFAULT_PLAN, getPersonalizedWeek } = await planner;
+  const { DEFAULT_PLAN, PLAN_FOCUSES, getPersonalizedWeek } = await planner;
+  const { DEFAULT_EXERCISES } = await exercises;
   const plan = { ...DEFAULT_PLAN, minutes: 30 };
-  const baseline = getPersonalizedWeek({ plan, p: { o: 'both', l: 'i', pri: [] } })[0];
-  const priority = getPersonalizedWeek({ plan, p: { o: 'both', l: 'i', pri: ['calves'] } })[0];
-  assert.ok(!baseline.ids.includes('seated_cf'));
-  assert.ok(priority.ids.includes('seated_cf'));
-  assert.ok(priority.minutes <= 30);
+  const week = pri => getPersonalizedWeek({ plan, p: { o: 'both', l: 'b', pri } });
+  const baseline = week([]);
+  const arms = week(PLAN_FOCUSES.arms.muscles);
+  const lower = week(PLAN_FOCUSES.lower.muscles);
+  const primarySets = (days, muscles) => days.reduce((sum, day) =>
+    sum + day.ids.filter(id => muscles.includes(DEFAULT_EXERCISES[id].primary))
+      .reduce((subtotal, id) => subtotal + day.targets[id].sets, 0), 0);
+  assert.ok(primarySets(arms, ['biceps', 'triceps']) > primarySets(baseline, ['biceps', 'triceps']));
+  assert.ok(primarySets(lower, ['glutes', 'quads', 'hamstrings']) > primarySets(arms, ['glutes', 'quads', 'hamstrings']));
+  assert.notDeepEqual(arms[0].ids, lower[0].ids);
+  assert.ok([...arms, ...lower].every(day => day.minutes <= 30 && day.ids.some(id => DEFAULT_EXERCISES[id].primary === 'back')));
+});
+
+test('training style and favorite exercises change selection while exclusions take precedence', async () => {
+  const { DEFAULT_PLAN, getPersonalizedWeek, normalizePlan } = await planner;
+  const day = changes => getPersonalizedWeek({
+    plan: { ...DEFAULT_PLAN, ...changes }, p: { o: 'gain', l: 'b', pri: [] }
+  })[0];
+  assert.ok(day({ style: 'free' }).ids.includes('bp'));
+  assert.ok(day({ style: 'machines' }).ids.includes('cmp'));
+  assert.ok(day({ style: 'bodyweight' }).ids.includes('air_squat'));
+  assert.ok(day({ favorites: ['ip'] }).ids.includes('ip'));
+  assert.equal(day({ favorites: ['ip'], avoid: ['ip'] }).ids.includes('ip'), false);
+  assert.equal(day({ equipment: 'bodyweight', favorites: ['bp'] }).ids.includes('bp'), false);
+  assert.equal(normalizePlan({ ...DEFAULT_PLAN, equipment: 'bodyweight', style: 'machines' }).style, undefined);
+  assert.deepEqual(normalizePlan({ ...DEFAULT_PLAN, favorites: ['bp', 'bp', 'invalid'], style: 'free' }).favorites, ['bp']);
+});
+
+test('recent comparable sets inform progression and newer or warm-up sets are ignored', async () => {
+  const { DEFAULT_PLAN, getPersonalizedWeek } = await planner;
+  const date = new Date(2026, 11, 14, 12);
+  const day = s => getPersonalizedWeek({
+    plan: { ...DEFAULT_PLAN, favorites: ['bp'] }, p: { o: 'gain', l: 'b', pri: [] }, s
+  }, date)[0];
+  const session = (d, a, b, w = 45) => ({
+    d, sets: [{ ex: 'bp', w: 65, r: 22, type: 'warmup' }, { ex: 'bp', w, r: a }, { ex: 'bp', w, r: b }]
+  });
+  assert.deepEqual(day([session('2026-12-12', 10, 9)]).targets.bp.next, { step: 'reps', reps: 10 });
+  assert.deepEqual(day([session('2026-12-12', 12, 12), session('2026-12-10', 12, 13)]).targets.bp.next, { step: 'advance', reps: 8 });
+  assert.deepEqual(day([session('2026-12-12', 6, 7), session('2026-12-10', 7, 7)]).targets.bp.next, { step: 'ease', reps: 8 });
+  assert.equal(day([session('2026-12-12', 12, 12, 50), session('2026-12-10', 12, 12)]).targets.bp.next, undefined);
+  assert.equal(day([session('2026-12-16', 10, 10), session('2026-10-06', 10, 10)]).targets.bp.next, undefined);
+  const state = { plan: DEFAULT_PLAN, p: { o: 'gain', l: 'b', pri: [] }, s: [session('2026-12-12', 10, 10)] };
+  assert.ok(getPersonalizedWeek(state, date)[0].ids.includes('bp'));
 });
 
 test('plan preferences and an active prescription survive backups and cloud merge', async () => {
@@ -68,8 +108,11 @@ test('plan preferences and an active prescription survive backups and cloud merg
   assert.equal(normalizePlan({ ...DEFAULT_PLAN, days: [0, 1, 2, 3, 4, 5, 6] }), null);
   assert.equal(normalizePlan({ ...DEFAULT_PLAN, equipment: 'invalid' }), null);
   const p = { w: 75, h: 178, o: 'gain', l: 'b', pri: [] };
-  const plan = { ...DEFAULT_PLAN, avoid: ['sq', 'sq', 'unknown'] };
-  const day = getPersonalizedWeek({ plan, p })[0];
+  const plan = { ...DEFAULT_PLAN, avoid: ['sq', 'sq', 'unknown'], favorites: ['bp'], style: 'free' };
+  const day = getPersonalizedWeek({
+    plan, p, s: [{ d: '2026-12-12', sets: [{ ex: 'bp', w: 45, r: 9 }, { ex: 'bp', w: 45, r: 9 }] }]
+  }, new Date(2026, 11, 14, 12))[0];
+  assert.deepEqual(day.targets.bp.next, { step: 'reps', reps: 10 });
   const old = normalizeState({
     p, plan,
     a: { start: Date.now(), n: day.name, exerciseIds: day.ids, sets: [], planDay: day },
@@ -77,6 +120,8 @@ test('plan preferences and an active prescription survive backups and cloud merg
   });
   const newer = normalizeState({ p, plan: { ...plan, equipment: 'bodyweight' }, _sync: { plan: 2 } });
   assert.deepEqual(old.plan.avoid, ['sq']);
+  assert.deepEqual(old.plan.favorites, ['bp']);
+  assert.equal(old.plan.style, 'free');
   const merged = mergeTrainingStates(old, newer);
   assert.equal(merged.plan.equipment, 'bodyweight');
   assert.deepEqual(merged.a.planDay.targets, day.targets);

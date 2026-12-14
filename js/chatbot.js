@@ -1092,10 +1092,10 @@ function resolveAssistantReply(query, followup = null) {
     return { response: 'In **Exercises**, search by name or muscle and tap a muscle button to narrow the list. **Clear filters** brings back the full library.', source: 'app' };
   }
   if (/\b(fat loss|lose fat|lose weight|weight loss)\b/.test(norm)) {
-    return { response: 'In **Today → Browse training plans**, choose **Fat loss** and enter the time and equipment you have. IronLog keeps resistance training in the plan and may schedule optional activity. Fat loss also depends on sustaining a calorie deficit over time.', source: 'app' };
+    return { response: 'In **Today → Browse training plans**, choose **Lose fat** and enter the time and equipment you have. IronLog keeps resistance training in the plan and may schedule optional activity. Fat loss also depends on sustaining a calorie deficit over time.', source: 'app' };
   }
   if (/\b(muscle growth|muscle gain|gain muscle|build muscle|hypertrophy)\b/.test(norm) && /\b(plan|routine|workout)\b/.test(norm)) {
-    return { response: 'In **Today → Browse training plans**, choose **Muscle gain**. Set your experience, days, equipment, and session length, then preview the week. The plan shows working sets, rep ranges, and rest. Track your reps and increase the load when you consistently reach the top of the range with good form.', source: 'app' };
+    return { response: 'In **Today → Browse training plans**, choose **Build muscle**. Pick the areas you want to focus on and the training style you enjoy. The plan shows the exercises, sets, and reps. Log your sets to see progression suggestions.', source: 'app' };
   }
   const schedule = resolveWorkoutScheduleQuery(query);
   return schedule ? { response: schedule, source: 'schedule', action: 'today' } : null;

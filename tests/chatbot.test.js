@@ -321,8 +321,8 @@ async function runTests() {
       ['How do I add custom exercises?', /Add exercise/],
       ['How do I change my workout today?', /selector/],
       ['How do I use exercise filters?', /Clear filters/],
-      ['What is my plan for muscle growth?', /Muscle gain/],
-      ['How do I lose fat?', /Fat loss/],
+      ['What is my plan for muscle growth?', /Build muscle/],
+      ['How do I lose fat?', /Lose fat/],
       ['Thanks', /welcome/i]
     ];
     for (const [question, expected] of answers) {

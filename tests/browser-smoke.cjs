@@ -462,6 +462,12 @@ window.supabase = {
     await personal.getByRole('button', { name: 'Get a workout plan' }).click();
     const planDialog = personal.getByRole('dialog');
     await planDialog.getByRole('heading', { name: 'Your week at a glance' }).waitFor();
+    await planDialog.getByLabel('What do you want to build?').selectOption('arms');
+    await planDialog.getByLabel('How do you like to train?').selectOption('machines');
+    await planDialog.getByText('Focus: biceps, triceps.', { exact: true }).waitFor();
+    assert.ok(await planDialog.locator('#planPreviewDays').getByText('Triceps Cable Pushdown', { exact: true }).count());
+    await planDialog.getByLabel('What do you want to build?').selectOption('balanced');
+    await planDialog.getByLabel('How do you like to train?').selectOption('balanced');
     const weekday = await personal.evaluate(() => new Date().getDay());
     assert.equal(await planDialog.locator(`input[name="trainingDay"][value="${weekday}"]`).isChecked(), true);
     await planDialog.getByLabel('Training goal').selectOption('lose');
@@ -505,6 +511,7 @@ window.supabase = {
     await planDialog.getByRole('button', { name: 'Preview IronLog plan' }).click();
     assert.equal(await planDialog.getByLabel('Equipment').inputValue(), 'bodyweight');
     await planDialog.getByLabel('Equipment').selectOption('dumbbells');
+    await planDialog.getByLabel('How do you like to train?').selectOption('free');
     await planDialog.getByLabel('Training goal').selectOption('gain');
     await planDialog.getByRole('button', { name: 'Use this plan' }).click();
     await personal.reload();

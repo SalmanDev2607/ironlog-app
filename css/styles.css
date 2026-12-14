@@ -1384,6 +1384,9 @@ body:has(.rest-timer-bar) .toast-notice { bottom: calc(150px + env(safe-area-ins
 .plan-day-options input:checked + span { background: var(--ac); color: var(--ax); border-color: var(--ac); }
 .plan-day-options input:focus-visible + span { outline: 2px solid var(--ac); outline-offset: 2px; }
 .plan-preferences { margin-bottom: 8px; }
+@media (max-width: 520px) {
+  .plan-personalization { grid-template-columns: 1fr; }
+}
 .plan-week { margin: 12px 0; }
 .plan-week summary { cursor: pointer; font-weight: 700; }
 .plan-week ul { list-style: none; padding: 0; margin: 6px 0; }
@@ -1392,6 +1395,29 @@ body:has(.rest-timer-bar) .toast-notice { bottom: calc(150px + env(safe-area-ins
 .plan-avoid { max-height: 240px; margin-top: 6px; overflow: auto; }
 .plan-avoid label { display: flex; align-items: center; gap: 8px; padding: 5px 0; margin: 0; text-transform: none; }
 .plan-avoid input { width: auto; accent-color: var(--ac); }
+.plan-avoid label { min-height: 32px; gap: 10px; overflow-wrap: anywhere; }
+.plan-muscle-options { display: flex; flex-wrap: wrap; gap: 6px 8px; }
+.plan-muscle-options label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0;
+  padding: 5px 8px;
+  min-height: 36px;
+  border: 1px solid var(--bd);
+  border-radius: var(--radius-sm);
+  text-transform: capitalize;
+}
+.plan-muscle-options input { width: auto; accent-color: var(--ac); }
+.plan-next { display: block; font-size: 12px; color: var(--ac); }
+.plan-progression {
+  margin: 8px 0;
+  padding: 7px 9px;
+  border-inline-start: 2px solid var(--ac);
+  font-size: 13px;
+  color: var(--tx);
+  background: var(--bg);
+}
 .plan-session-time { margin: 4px 0 0; }
 .plan-form-actions {
   position: sticky;

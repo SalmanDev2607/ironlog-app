@@ -18,8 +18,9 @@ import {
 } from './exercises.js';
 import { EXERCISE_VIDEOS, isExerciseVideoId, parseExerciseVideoUrl } from './exercise-videos.js';
 import {
-  DEFAULT_PLAN, PLAN_EQUIPMENT, PLAN_GOALS, PLAN_MINUTES,
-  cleanPlanTargets, getPlanExerciseOptions, getPlanGoal, getPersonalizedWeek, getScheduledRoutineId, getTrainingSchedule, normalizePlan
+  DEFAULT_PLAN, PLAN_EQUIPMENT, PLAN_FOCUSES, PLAN_GOALS, PLAN_MINUTES,
+  cleanPlanTargets, describePlanProgression, getPlanExerciseOptions, getPlanFocus, getPlanGoal, getPlanStyles,
+  getPersonalizedWeek, getScheduledRoutineId, getTrainingSchedule, normalizePlan
 } from './planner.js';
 
 import {
@@ -612,6 +613,8 @@ function readPlanPreferences(form) {
     days: [...form.querySelectorAll('input[name="trainingDay"]:checked')].map(input => Number(input.value)),
     equipment: $('planEquipment').value,
     minutes: Number($('planMinutes').value),
+    style: $('planStyle').value,
+    favorites: [...form.querySelectorAll('input[name="favoriteExercise"]:checked')].map(input => input.value),
     avoid: [...form.querySelectorAll('input[name="avoidPlanExercise"]:checked')].map(input => input.value)
   });
 }
@@ -622,7 +625,10 @@ function renderPlanSessions(week, expandedDays = []) {
       <summary><strong>${PLAN_WEEKDAYS[day.day]}</strong> · ${day.name.split(' · ')[0]}${day.ids.length ? ` · about ${day.minutes} min` : ''}</summary>
       ${day.ids.length ? `<ul>${day.ids.map(id => {
         const target = day.targets[id];
-        return `<li><b>${escapeMarkup(DEFAULT_EXERCISES[id].name)}</b><span>${target.sets} × ${formatRepRange(target)} reps · ${target.rest}s rest</span></li>`;
+        return `<li>
+          <div><b>${escapeMarkup(DEFAULT_EXERCISES[id].name)}</b>${target.next ? `<small class="plan-next">Based on your recent sets</small>` : ''}</div>
+          <span>${target.sets} × ${formatRepRange(target)} reps · ${target.rest}s rest</span>
+        </li>`;
       }).join('')}</ul>${day.activity ? `<p class="mu-sm">Optional activity · ${day.activity} min</p>` : ''}`
         : '<p class="mu-sm">No exercises match these preferences.</p>'}
     </details>`).join('');
@@ -640,7 +646,7 @@ function renderTrainingWeek(state) {
   return `<details class="plan-week">
     <summary>Weekly plan · ${PLAN_GOALS[getPlanGoal(state.p)]}</summary>
     ${renderPlanSessions(getPersonalizedWeek(state))}
-    <p class="mu-sm">Choose priority muscles in Body to influence your plan.</p>
+    <p class="mu-sm">Update your focus and exercise preferences in <strong>Personalize plan</strong>.</p>
   </details>`;
 }
 
@@ -789,8 +795,10 @@ function renderTodayView() {
       const suggestedDisplayVal = lastSuggestedKg === null ? '' : weightInputValue(lastSuggestedKg, unit);
       const stepVal = unit === 'lbs' ? '5' : '1.25';
       const suggestedReps = target
-        ? Math.min(target.max, Math.max(target.min, workingSets.at(-1)?.r ?? recentWorkingSet?.r ?? target.min))
+        ? Math.min(target.max, Math.max(target.min, workingSets.at(-1)?.r ??
+          (target.next?.step === 'reps' ? target.next.reps : recentWorkingSet?.r) ?? target.min))
         : (previousSet?.r ?? workingSets.at(-1)?.r ?? 10);
+      const progression = describePlanProgression(target);
 
       html += `
         <div class="c">
@@ -815,6 +823,7 @@ function renderTodayView() {
             ${recoveryByMuscle.get(ex.primary).status === 'red' ? '<span class="t t-yl">Recently trained</span>' : ''}
           </div>
           ${previousSet ? `<p class="previous-set">Last session <b>${setLabel(previousSet, unit)}</b> <span>${previous.date}</span></p>` : ''}
+          ${progression ? `<p class="plan-progression">${escapeMarkup(progression)}</p>` : ''}
 
           <!-- Logged Sets Chips -->
           <div>
@@ -908,6 +917,7 @@ function renderTodayView() {
       ${renderTrainingWeek(state)}
       <div class="data-actions routine-actions">
         <button class="g sm" onclick="IronLog.openRoutineList()">My routines</button>
+        ${state.plan && state.plan.source !== 'own' ? '<button class="g sm" onclick="IronLog.openPlanSettings()">Personalize plan</button>' : ''}
         <button class="g sm" onclick="IronLog.openPlanChooser()">Browse training plans</button>
       </div>
     </section>`;
@@ -1106,7 +1116,7 @@ function renderBodyView() {
       </div>
       <div style="display:flex;flex-wrap:wrap;gap:6px">
         ${MUSCLE_GROUPS.map(m => `
-          <button class="${currentPri.includes(m) ? '' : 'g'} sm" onclick="IronLog.toggleMusclePriority('${m}')">
+          <button class="${currentPri.includes(m) ? '' : 'g'} sm" aria-pressed="${currentPri.includes(m)}" onclick="IronLog.toggleMusclePriority('${m}')">
             ${currentPri.includes(m) ? '★ ' : ''}${m}
           </button>
         `).join('')}
@@ -1580,8 +1590,12 @@ function renderSettingsView() {
 
   html += `
     <div class="c">
-      <div class="r sb"><h2>Training plan</h2><button class="g sm" onclick="IronLog.openPlanChooser()">Browse training plans</button></div>
+      <h2>Training plan</h2>
       ${renderTrainingWeek(state)}
+      <div class="data-actions routine-actions">
+        ${state.plan && state.plan.source !== 'own' ? '<button class="g sm" onclick="IronLog.openPlanSettings()">Personalize plan</button>' : ''}
+        <button class="g sm" onclick="IronLog.openPlanChooser()">Browse training plans</button>
+      </div>
     </div>
     <div class="c">
       <h2>Preferences</h2>
@@ -1693,9 +1707,8 @@ function renderSettingsView() {
           <div>
             <label for="ed_goal">Primary Goal</label>
             <select id="ed_goal">
-              <option value="gain" ${state.p.o === 'gain' ? 'selected' : ''}>Build Muscle</option>
-              <option value="lose" ${state.p.o === 'lose' ? 'selected' : ''}>Lose Fat</option>
-              <option value="both" ${['both', 'maintain'].includes(state.p.o) ? 'selected' : ''}>Build muscle and lose fat</option>
+              ${Object.entries(PLAN_GOALS).map(([id, label]) =>
+                `<option value="${id}" ${getPlanGoal(state.p) === id ? 'selected' : ''}>${label}</option>`).join('')}
             </select>
           </div>
           <div>
@@ -2017,6 +2030,7 @@ window.IronLog = {
       ? { ...DEFAULT_PLAN, days: [weekday, (weekday + 2) % 7, (weekday + 4) % 7] }
       : DEFAULT_PLAN);
     const goal = getPlanGoal(profile);
+    const focus = getPlanFocus(profile.pri);
     const choices = [...new Set(Object.keys(PLAN_EQUIPMENT).flatMap(getPlanExerciseOptions))]
       .sort((a, b) => DEFAULT_EXERCISES[a].name.localeCompare(DEFAULT_EXERCISES[b].name));
     openModal(`
@@ -2031,7 +2045,33 @@ window.IronLog = {
               `<option value="${id}" ${id === profile.l ? 'selected' : ''}>${name}</option>`).join('')}</select></div>
         </div>
         ${renderPlanPreferences(plan)}
+        <div class="gr plan-preferences plan-personalization">
+          <div><label for="planFocus">What do you want to build?</label>
+            <select id="planFocus">${Object.entries(PLAN_FOCUSES).map(([id, item]) =>
+              `<option value="${id}" ${id === focus ? 'selected' : ''}>${item.label}</option>`).join('')}
+              <option value="custom" ${focus === 'custom' ? 'selected' : ''}>My own muscle priorities</option>
+            </select></div>
+          <div><label for="planStyle">How do you like to train?</label>
+            <select id="planStyle"></select></div>
+        </div>
+        <details class="plan-week" id="planMuscleDetails">
+          <summary>Choose individual muscles</summary>
+          <p class="mu-sm">Priority muscles get first pick for extra work when time and equipment allow.</p>
+          <div class="plan-muscle-options">${MUSCLE_GROUPS.map(muscle => `
+            <label><input type="checkbox" name="planMuscle" value="${muscle}" ${profile.pri.includes(muscle) ? 'checked' : ''}>
+              <span>${muscle}</span></label>`).join('')}</div>
+        </details>
         <p id="planBodyweightNote" class="mu-sm" hidden>At home without equipment, upper-back work uses floor exercises.</p>
+        <details class="plan-week">
+          <summary>Favorite exercises</summary>
+          <p class="mu-sm">IronLog favors these whenever they fit the day’s workout and equipment.</p>
+          <label for="planFavoriteSearch">Find favorites</label>
+          <input id="planFavoriteSearch" type="search" placeholder="Search exercises" autocomplete="off">
+          <div class="plan-avoid">${choices.map(id => `<label data-plan-exercise="${id}" data-plan-favorite>
+            <input type="checkbox" name="favoriteExercise" value="${id}" aria-label="Prefer ${escapeMarkup(DEFAULT_EXERCISES[id].name)}" ${plan.favorites?.includes(id) ? 'checked' : ''}>
+            ${escapeMarkup(DEFAULT_EXERCISES[id].name)}</label>`).join('')}</div>
+          <p id="planFavoriteEmpty" class="mu-sm" hidden>No exercises match this search.</p>
+        </details>
         <details class="plan-week">
           <summary>Exercises to leave out</summary>
           <div class="plan-avoid">${choices.map(id => `<label data-plan-exercise="${id}">
@@ -2041,6 +2081,7 @@ window.IronLog = {
         <section class="plan-week plan-preview" aria-labelledby="planPreviewHeading">
           <h3 id="planPreviewHeading">Your week at a glance</h3>
           <p id="planPreviewStatus" class="mu-sm" aria-live="polite"></p>
+          <p id="planPreviewFocus" class="mu-sm" hidden></p>
           <div id="planPreviewDays"></div>
         </section>
         ${state.a ? '<p class="mu-sm">Your active workout keeps its current exercises and targets.</p>' : ''}
@@ -2048,17 +2089,47 @@ window.IronLog = {
           <button class="g" type="button" onclick="IronLog.closeModal()">Cancel</button></div>
       </form>`);
     const form = $('personalPlanForm');
+    const style = $('planStyle');
+    const styleByEquipment = { [plan.equipment]: plan.style || 'balanced' };
+    let currentEquipment;
+    const muscles = [...form.querySelectorAll('[name="planMuscle"]')];
+    const priorities = () => muscles.filter(input => input.checked).map(input => input.value);
+    const updateChoices = equipment => {
+      const available = new Set(getPlanExerciseOptions(equipment));
+      const avoided = new Set([...form.querySelectorAll('input[name="avoidPlanExercise"]:checked')].map(input => input.value));
+      const words = exerciseSearchWords($('planFavoriteSearch').value);
+      let matchingFavorites = 0;
+      for (const label of form.querySelectorAll('[data-plan-exercise]')) {
+        const id = label.dataset.planExercise;
+        label.hidden = !available.has(id) ||
+          (label.hasAttribute('data-plan-favorite') && (avoided.has(id) || !matchesExerciseSearch(DEFAULT_EXERCISES[id], words)));
+        if (!label.hidden && label.hasAttribute('data-plan-favorite')) matchingFavorites++;
+      }
+      $('planFavoriteEmpty').hidden = matchingFavorites > 0;
+    };
     const updatePreview = () => {
       const equipment = $('planEquipment').value;
-      const available = new Set(getPlanExerciseOptions(equipment));
+      if (equipment !== currentEquipment) {
+        style.innerHTML = Object.entries(getPlanStyles(equipment)).map(([id, label]) =>
+          `<option value="${id}" ${styleByEquipment[equipment] === id ? 'selected' : ''}>${label}</option>`).join('');
+        currentEquipment = equipment;
+      }
       $('planBodyweightNote').hidden = equipment !== 'bodyweight';
-      for (const label of form.querySelectorAll('[data-plan-exercise]')) label.hidden = !available.has(label.dataset.planExercise);
+      updateChoices(equipment);
       const nextPlan = readPlanPreferences(form);
-      const p = { ...(getState().p || profile), o: $('planGoal').value, l: $('planExperience').value };
-      const week = getPersonalizedWeek({ p, plan: nextPlan });
+      const now = getState();
+      const p = { ...(now.p || profile), o: $('planGoal').value, l: $('planExperience').value, pri: priorities() };
+      const week = getPersonalizedWeek({ ...now, p, plan: nextPlan });
       const problem = !nextPlan ? 'Choose one to six training days.'
         : week.some(day => !day.ids.length) ? 'Allow more exercises so every training day has a workout.' : '';
       $('planPreviewStatus').textContent = problem || `${PLAN_GOALS[p.o]} · ${week.length} ${week.length === 1 ? 'workout' : 'workouts'} per week`;
+      const focusStatus = $('planPreviewFocus');
+      focusStatus.hidden = !p.pri.length;
+      const focusMuscles = PLAN_FOCUSES[$('planFocus').value]?.muscles || p.pri;
+      const selectedMuscles = new Set(week.flatMap(day => day.ids.map(id => DEFAULT_EXERCISES[id].primary)));
+      const limited = focusMuscles.filter(muscle => !selectedMuscles.has(muscle));
+      focusStatus.textContent = focusMuscles.length ? `Focus: ${focusMuscles.join(', ')}.${
+        !problem && limited.length ? ` No direct exercise for ${limited.join(', ')} fits these preferences this week.` : ''}` : '';
       const preview = $('planPreviewDays');
       const expandedDays = [...preview.querySelectorAll('details[open]')].map(day => Number(day.dataset.planDay));
       if (week.length && (!preview.children.length ||
@@ -2069,7 +2140,17 @@ window.IronLog = {
       form.querySelector('[type="submit"]').disabled = Boolean(problem);
       return problem ? null : { plan: nextPlan, profile: p };
     };
-    form.addEventListener('change', updatePreview);
+    $('planFavoriteSearch').addEventListener('input', () => updateChoices($('planEquipment').value));
+    form.addEventListener('change', event => {
+      if (event.target === style) styleByEquipment[currentEquipment] = style.value;
+      if (event.target.id === 'planFocus') {
+        const preset = PLAN_FOCUSES[event.target.value];
+        if (preset) muscles.forEach(input => { input.checked = preset.muscles.includes(input.value); });
+        else $('planMuscleDetails').open = true;
+      }
+      if (event.target.name === 'planMuscle') $('planFocus').value = getPlanFocus(priorities());
+      updatePreview();
+    });
     form.addEventListener('submit', event => {
       event.preventDefault();
       if ((!getState().p) !== settingUp) return closeModal();
