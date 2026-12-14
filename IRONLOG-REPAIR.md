@@ -1,6 +1,6 @@
 # IronLog maintenance report
 
-December 10–13, 2026
+December 10–14, 2026
 
 The production site is [IronLog on GitHub Pages](https://salmandev2607.github.io/ironlog-app/). The repository is [SalmanDev2607/ironlog-app](https://github.com/SalmanDev2607/ironlog-app). The configured personal SSH key authenticated as `SalmanDev2607`.
 
@@ -13,6 +13,8 @@ The production site is [IronLog on GitHub Pages](https://salmandev2607.github.io
 
 ## Training assistant
 
+- The assistant remembers the current exercise or workout during the conversation. Follow-ups can open the exercise video, show today's targets, look up the last sets and records, or check another day's schedule. The weekly recap uses this week's logged working sets.
+- The chat uses a full-height mobile view, offers suggested follow-ups, and can copy answers. Supported Gemini and OpenAI cloud replies stream with controls to stop and retry. Cloud chat history is shared only when enabled in **Assistant settings**. [OpenAI chat completions](https://developers.openai.com/api/reference/resources/chat/subresources/completions/methods/create)
 - The assistant answers common exercise, plan, password reset, and video questions from IronLog’s own data. Exercise answers link to the guide. Questions about past workouts and body weight use the current training log and selected units.
 - Local answers work without an account or API key. If a configured cloud provider fails, the assistant shows the local answer and identifies the fallback. Chat history survives the update, and outdated cached answers are ignored.
 - The mobile launcher remains available during the rest timer. Automated checks cover question routing, log updates, malformed chat history, and the provider request format. Chrome checks cover the exercise guide, chat while resting, and recovery after a simulated provider error.

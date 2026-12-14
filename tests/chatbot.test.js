@@ -331,6 +331,53 @@ async function runTests() {
     }
   });
 
+  await testAsync('exercise and schedule follow-ups use the conversation in offline mode', async () => {
+    const form = await chatbot.askChatbot('How do I do a Romanian deadlift?');
+    const context = [{ sender: 'user', text: 'How do I do a Romanian deadlift?' },
+      { sender: 'bot', text: form.response, source: form.source, exerciseId: form.exerciseId }];
+    const video = await chatbot.askChatbot('Show me the video', { history: context });
+    assert.strictEqual(video.exerciseId, 'rd');
+    assert.match(video.response, /Romanian Deadlift.*demonstration/);
+    const targets = await chatbot.askChatbot('What muscles does it work?', { history: context });
+    assert.match(targets.response, /hamstrings.*glutes/);
+    const switched = await chatbot.askChatbot('Show me a push-up video', { history: context });
+    assert.strictEqual(switched.exerciseId, 'pu');
+    assert.strictEqual((await chatbot.askChatbot('Show me the weather', { history: context })).inScope, false);
+
+    const schedule = await chatbot.askChatbot("What's my workout today?");
+    const tomorrow = await chatbot.askChatbot('What about tomorrow?', {
+      history: [{ sender: 'bot', text: schedule.response, source: schedule.source }]
+    });
+    assert.strictEqual(tomorrow.source, 'schedule');
+    assert.match(tomorrow.response, /Tomorrow/);
+  });
+
+  await testAsync('training recap and exercise follow-ups use working sets from the log', async () => {
+    const { getState, getTodayDate, loadState } = await import('../js/state.js');
+    loadState();
+    const state = getState();
+    const now = new Date();
+    state.wu = 'lbs';
+    state.s = [
+      { d: getTodayDate(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 7)), n: 'Push', sets: [{ ex: 'bp', w: 60, r: 5 }] },
+      { d: getTodayDate(now), n: 'Strength', sets: [{ ex: 'bp', w: 40, r: 8, type: 'warmup' }, { ex: 'bp', w: 72.5, r: 8 }] }
+    ];
+    try {
+      const recap = await chatbot.askChatbot('How did my training go this week?');
+      assert.match(recap.response, /1 completed workout/);
+      assert.match(recap.response, /1 working set/);
+      const history = [{ sender: 'bot', source: 'exercise', exerciseId: 'bp', text: 'Barbell Bench Press' }];
+      const latest = await chatbot.askChatbot('What did I lift last time?', { history });
+      assert.match(latest.response, /159\.8 lbs × 8 reps/);
+      assert.doesNotMatch(latest.response, /88\.2/);
+      assert.strictEqual(latest.action, 'records');
+      const best = await chatbot.askChatbot('What is my best bench press record?');
+      assert.match(best.response, /159\.8 lbs/);
+    } finally {
+      loadState();
+    }
+  });
+
   await testAsync('personal answers use live completed workouts and weigh-ins', async () => {
     global.localStorage.clear();
     const { getState, loadState } = await import('../js/state.js');
@@ -373,6 +420,45 @@ async function runTests() {
       assert.strictEqual(result, 'Sample answer');
     } finally {
       global.fetch = original;
+    }
+  });
+
+  await testAsync('cloud streaming decodes split events and sends conversation roles correctly', async () => {
+    const original = global.fetch;
+    const encoder = new TextEncoder();
+    const history = [{ role: 'user', content: 'First question' }, { role: 'assistant', content: 'First answer' }];
+    const prompt = chatbot.buildRagPrompt('Follow-up', [], 'Training context', history);
+    for (const provider of ['openai', 'gemini']) {
+      const delta = provider === 'gemini'
+        ? text => ({ candidates: [{ content: { parts: [{ text }] } }] })
+        : content => ({ choices: [{ delta: { content } }] });
+      global.fetch = async (url, options) => {
+        const payload = JSON.parse(options.body);
+        if (provider === 'openai') {
+          assert.equal(payload.stream, true);
+          assert.deepEqual(payload.messages.slice(1, 3), history);
+        } else {
+          assert.match(url, /streamGenerateContent\?alt=sse$/);
+          assert.deepEqual(payload.contents.slice(0, 2).map(turn => turn.role), ['user', 'model']);
+        }
+        const bytes = encoder.encode(`data: ${JSON.stringify(delta('Set ✓'))}\r\n\r\ndata: ${JSON.stringify(delta(' complete'))}\n\ndata: [DONE]\n\n`);
+        const split = bytes.indexOf(encoder.encode('✓')[0]) + 1;
+        return new Response(new ReadableStream({
+          start(controller) {
+            controller.enqueue(bytes.slice(0, split));
+            controller.enqueue(bytes.slice(split));
+            controller.close();
+          }
+        }), { headers: { 'content-type': 'text/event-stream' } });
+      };
+      try {
+        const updates = [];
+        const result = await chatbot.callCloudLlm(prompt, { provider, apiKey: 'mock' }, { onDelta: text => updates.push(text) });
+        assert.strictEqual(result, 'Set ✓ complete');
+        assert.deepEqual(updates, ['Set ✓', 'Set ✓ complete']);
+      } finally {
+        global.fetch = original;
+      }
     }
   });
 

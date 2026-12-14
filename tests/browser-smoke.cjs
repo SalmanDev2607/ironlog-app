@@ -116,6 +116,8 @@ window.supabase = {
     await question.press('Enter');
     await assistant.getByRole('log').getByText(/Today's Scheduled Routine: Legs B/).waitFor();
     await assistant.getByRole('log').getByText(/Leg Press.*3 sets of 6–12/).waitFor();
+    await assistant.getByRole('button', { name: 'Tomorrow', exact: true }).click();
+    await assistant.getByRole('log').getByText(/scheduled for tomorrow|tomorrow.*(?:rest day|scheduled routine)/i).last().waitFor();
     await assistant.getByRole('button', { name: 'Close assistant' }).click();
     await page.locator('#workoutPlan').selectOption('4');
     await page.getByRole('button', { name: 'Start workout' }).click();
@@ -205,12 +207,22 @@ window.supabase = {
     await assistant.getByRole('button', { name: 'Open exercise guide' }).click();
     await exerciseGuide.getByRole('heading', { name: /Romanian Deadlift/ }).waitFor();
     await exerciseGuide.getByRole('button', { name: 'Got it' }).click();
+    await assistant.getByRole('button', { name: 'Show video', exact: true }).click();
+    await assistant.getByRole('log').getByText(/You’ll find the Romanian Deadlift.*demonstration/).waitFor();
+    await question.fill('A draft');
+    await question.press('End');
+    await question.press('Shift+Enter');
+    assert.ok((await question.inputValue()).endsWith('\n'));
     await question.fill('What was my last workout?');
     await send.click();
     await assistant.getByText(/Your last completed workout was/).waitFor();
 
     let finishCloudResponse;
     const cloudResponse = new Promise(resolve => { finishCloudResponse = resolve; });
+    let releaseStoppedResponse;
+    const stoppedResponse = new Promise(resolve => { releaseStoppedResponse = resolve; });
+    let cloudMode = 'unavailable';
+    const cloudPayloads = [];
     await ctx.route('https://api.openai.com/v1/chat/completions', async route => {
       const headers = {
         'Access-Control-Allow-Origin': '*',
@@ -218,8 +230,20 @@ window.supabase = {
         'Access-Control-Allow-Methods': 'POST, OPTIONS'
       };
       if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-      await cloudResponse;
-      await route.fulfill({ status: 503, headers, json: { error: { message: 'Provider unavailable in test' } } });
+      cloudPayloads.push(route.request().postDataJSON());
+      if (cloudMode === 'unavailable') {
+        await cloudResponse;
+        return route.fulfill({ status: 503, headers, json: { error: { message: 'Provider unavailable in test' } } });
+      }
+      const hold = cloudMode === 'hold';
+      if (hold) await stoppedResponse;
+      const parts = ['**Cloud coach**', '\n\n1. A practical next step.'];
+      const body = parts.map(content => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`).join('') + 'data: [DONE]\n\n';
+      try {
+        await route.fulfill({ status: 200, headers, contentType: 'text/event-stream', body });
+      } catch (error) {
+        if (!hold) throw error;
+      }
     });
     await assistant.getByRole('button', { name: 'Assistant settings' }).click();
     await exerciseGuide.getByLabel('AI provider').selectOption('openai');
@@ -237,6 +261,41 @@ window.supabase = {
     await assistant.getByText('Cloud answer unavailable. Showing an offline answer.').waitFor();
     await assistant.getByRole('log').getByText(/Use double progression/).waitFor();
     assert.equal(await send.isDisabled(), false);
+    assert.equal(cloudPayloads[0].messages.length, 2);
+    assert.equal(cloudPayloads[0].stream, true);
+
+    cloudMode = 'success';
+    await assistant.getByRole('button', { name: 'Assistant settings' }).click();
+    await exerciseGuide.getByLabel('Include recent chat messages in cloud requests').check();
+    await exerciseGuide.getByRole('button', { name: 'Save settings' }).click();
+    await question.fill('Why?');
+    await question.press('Enter');
+    await assistant.getByRole('log').getByText('A practical next step.', { exact: true }).waitFor();
+    assert.ok(cloudPayloads[1].messages.length > 2);
+    assert.equal(cloudPayloads[1].messages[1].role, 'user');
+    assert.equal(cloudPayloads[1].messages[2].role, 'assistant');
+    assert.match(cloudPayloads[1].messages.at(-1).content, /Why\?$/);
+
+    cloudMode = 'hold';
+    await question.fill('How does cloud backup work?');
+    await Promise.all([
+      page.waitForRequest(req => req.url() === 'https://api.openai.com/v1/chat/completions' && req.method() === 'POST'),
+      question.press('Enter')
+    ]);
+    await busy.waitFor();
+    await assistant.getByRole('button', { name: 'Stop reply' }).click();
+    await assistant.getByRole('log').getByText('Reply stopped.', { exact: true }).waitFor();
+    releaseStoppedResponse();
+    cloudMode = 'success';
+    await assistant.getByRole('button', { name: 'Try again' }).click();
+    await assistant.getByRole('log').getByText('A practical next step.', { exact: true }).nth(1).waitFor();
+    assert.equal(await assistant.getByRole('log').getByText('How does cloud backup work?', { exact: true }).count(), 1);
+
+    await assistant.getByRole('button', { name: 'New chat' }).click();
+    await exerciseGuide.getByRole('button', { name: 'Start new chat' }).click();
+    await assistant.getByRole('button', { name: 'My week in training' }).click();
+    await assistant.getByRole('log').getByText('Your training this week', { exact: true }).waitFor();
+    assert.equal(await assistant.getByRole('log').getByText('A practical next step.', { exact: true }).count(), 0);
     await question.press('Escape');
     assert.ok(await assistantButton.evaluate(el => el === document.activeElement));
 

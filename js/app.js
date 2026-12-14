@@ -1334,7 +1334,7 @@ function renderProgressView() {
 
   html += `
     <div class="c">
-      <h3>Workout History</h3>
+      <h3 id="workout-history-title" tabindex="-1">Workout History</h3>
       ${sessions.length ? `<div class="history-filter">
         <div><label for="historyDay">Filter by date</label>
           <input id="historyDay" type="date" value="${escapeMarkup(historyDay)}" onchange="IronLog.filterHistory(this.value)"></div>
