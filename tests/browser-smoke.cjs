@@ -11,58 +11,36 @@ const root = resolve(__dirname, '..');
 const srv = createAppServer({ basePath: '/ironlog-app/' });
 
 const fakeClient = `
-window.supabase = {
-  createClient() {
-    let subscriber;
-    let session = null;
-    const rows = new Map();
-    return {
-      auth: {
-        onAuthStateChange(fn) {
-          subscriber = fn;
-          queueMicrotask(() => fn('INITIAL_SESSION', session));
-          return { data: { subscription: { unsubscribe() { subscriber = null; } } } };
-        },
-        async signInWithPassword({ email }) {
-          session = { user: { id: email, email, app_metadata: {} } };
-          subscriber?.('SIGNED_IN', session);
-          return { data: { session } };
-        },
-        async setSession() {
-          session = { user: { id: 'recovery@example.test', email: 'recovery@example.test' } };
-          return { data: { session } };
-        },
-        async getSession() { return { data: { session } }; },
-        async updateUser() { return {}; },
-        async resetPasswordForEmail() { return {}; },
-        async signOut() {
-          session = null;
-          subscriber?.('SIGNED_OUT', null);
-          await new Promise(resolve => setTimeout(resolve, 750));
-          return {};
-        },
-        async stopAutoRefresh() {}
-      },
-      from() {
-        const q = {
-          equals: {},
-          eq(k, v) { this.equals[k] = v; return this; },
-          select() { return this; },
-          update(row) { this.row = row; return this; },
-          async insert(row) { rows.set(row.user_id, structuredClone(row)); return {}; },
-          async maybeSingle() {
-            const id = this.equals.user_id;
-            if (!this.row) return { data: rows.get(id) || null };
-            if (rows.get(id)?.updated_at !== this.equals.updated_at) return { data: null };
-            rows.set(id, structuredClone(this.row));
-            return { data: { user_id: id } };
-          }
-        };
-        return q;
-      }
-    };
+const rows = new Map();
+let subscriber;
+const fake = {
+  listen(fn) {
+    subscriber = fn;
+    return { unsubscribe() { subscriber = null; } };
+  },
+  authSDK: {
+    async signInWithEmailAndPassword(_, email) {
+      subscriber?.({ id: email, email, app_metadata: {} });
+      return { user: { email } };
+    },
+    async signOut() { subscriber?.(null); },
+    async sendPasswordResetEmail() {},
+    async verifyPasswordResetCode() { return 'one@example.test'; },
+    async confirmPasswordReset() {}
+  },
+  backup: {
+    async read(uid) { return rows.get(uid) || null; },
+    async write(uid, state, revision) {
+      if ((rows.get(uid)?.revision || 0) !== revision) return false;
+      rows.set(uid, { state: structuredClone(state), revision: revision + 1 });
+      return true;
+    }
   }
 };
+cloud.ensureClient = async () => fake;
+cloud.getClient = () => fake;
+cloud.signInWithGoogle = async () => { throw new TypeError('Failed to fetch'); };
+cloud.signOutUser = () => fake.authSDK.signOut();
 `;
 
 (async () => {
@@ -84,7 +62,7 @@ window.supabase = {
     page.on('pageerror', err => errors.push(err.message));
     const guestAuthRequests = [];
     page.on('request', request => {
-      if (request.url().includes('/@supabase/supabase-js')) guestAuthRequests.push(request.url());
+      if (request.url().includes('/js/vendor/firebase-')) guestAuthRequests.push(request.url());
     });
     const asset = await ctx.request.head(app + 'js/app.js');
     assert.equal(asset.status(), 200);
@@ -533,23 +511,18 @@ window.supabase = {
     await personalContext.close();
     console.log('PASS goal-based workouts, equipment, scheduled days, exercise exclusions, and active plan preservation');
 
-    const desktop = await browser.newContext({ viewport: { width: 1280, height: 900 } });
-    await desktop.addInitScript({ content: fakeClient });
+    const desktop = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' });
+    await desktop.route('**/js/firebase.js', route => route.fulfill({
+      contentType: 'text/javascript', body: require('node:fs').readFileSync(join(root, 'js/firebase.js'), 'utf8') + '\n' + fakeClient
+    }));
     await desktop.route('https://fonts.googleapis.com/**', route => route.abort());
     const auth = await desktop.newPage();
     const authErrors = [];
     auth.on('pageerror', err => authErrors.push(err.message));
     await auth.goto(app);
     await auth.getByRole('button', { name: 'Sign in', exact: true }).click();
-    await auth.evaluate(() => {
-      const fetchOriginal = window.fetch;
-      window.fetch = (url, options) => {
-        if (String(url).endsWith('/auth/v1/settings')) return Promise.reject(new TypeError('Failed to fetch'));
-        return fetchOriginal(url, options);
-      };
-    });
     await auth.getByRole('button', { name: 'Continue with Google' }).click();
-    await auth.getByRole('alert').filter({ hasText: 'Try another network' }).waitFor();
+    await auth.getByRole('alert').filter({ hasText: 'Check your connection' }).waitFor();
     await auth.getByRole('button', { name: 'Continue on this device' }).click();
     await auth.getByRole('heading', { name: 'How do you want to train?' }).waitFor();
     await auth.evaluate(() => sessionStorage.clear());
@@ -571,7 +544,7 @@ window.supabase = {
     await auth.getByRole('button', { name: 'Send reset link' }).click();
     await auth.getByRole('dialog').getByRole('alert').filter({ hasText: 'Enter a valid email address.' }).waitFor();
     await auth.getByRole('button', { name: /Back to Sign In/ }).click();
-    console.log('PASS numeric autofill values are rejected by sign-in and password reset without calling Supabase');
+    console.log('PASS numeric autofill values are rejected by sign-in and password reset before authentication');
     async function openSignIn() {
       if (!await auth.getByLabel('Email address').isVisible()) {
         await auth.getByRole('button', { name: 'Sign in', exact: true }).click();
@@ -605,16 +578,16 @@ window.supabase = {
     await signIn('one@example.test');
     await auth.getByRole('button', { name: 'Today', exact: true }).click();
     await auth.getByRole('button', { name: 'Finish Workout' }).waitFor();
-    await auth.goto(app + '?tab=today#access_token=test-access&refresh_token=test-refresh&type=recovery');
+    await auth.goto(app + '?tab=today&mode=resetPassword&oobCode=test-reset');
     await auth.getByRole('heading', { name: /Set New Password/ }).waitFor();
-    assert.equal(new URL(auth.url()).hash, '');
+    assert.equal(new URL(auth.url()).search, '?tab=today');
     await auth.getByLabel('New password', { exact: true }).fill('smoke-test-2');
     await auth.getByLabel('Confirm new password').fill('smoke-test-2');
     await auth.getByRole('button', { name: 'Update password' }).click();
     await auth.getByRole('status').filter({ hasText: 'Password updated' }).waitFor();
     assert.deepEqual(authErrors, []);
     await desktop.close();
-    console.log('PASS desktop email sign-in, account isolation, active-workout preservation, manual sync, and password recovery with simulated Supabase');
+    console.log('PASS desktop email sign-in, account isolation, active-workout preservation, manual sync, and password recovery with simulated Firebase');
 
     const standalone = await browser.newContext({ offline: true });
     const file = await standalone.newPage();

@@ -1,133 +1,127 @@
+const { test, beforeEach } = require('node:test');
 const assert = require('node:assert/strict');
-const { beforeEach, test } = require('node:test');
-
-const storage = new Map();
+const base = 'https://salmandev2607.github.io/ironlog-app/';
+const sdk = {};
 const session = new Map();
-global.localStorage = {
-  getItem: key => storage.get(key) ?? null,
-  setItem: (key, value) => storage.set(key, String(value)),
-  removeItem: key => storage.delete(key)
-};
 global.sessionStorage = {
-  getItem: key => session.get(key) ?? null,
-  setItem: (key, value) => session.set(key, String(value)),
+  setItem: (key, value) => session.set(key, value), getItem: key => session.get(key) ?? null,
   removeItem: key => session.delete(key)
 };
-
-const base = 'https://salmandev2607.github.io/ironlog-app/';
-const calls = [];
-let result;
-global.window = {
-  location: new URL(base),
-  history: { replaceState: (_, __, url) => { window.location = url; } },
-  supabase: {
-    createClient: (_, __, options) => {
-      assert.equal(options.auth.detectSessionInUrl, false);
-      assert.equal(options.auth.storageKey, 'sb-meioyarhiguhjlbjjlkx-auth-token');
-      return { auth: {
-        setSession: async tokens => { calls.push(tokens); return result; },
-        exchangeCodeForSession: async code => { calls.push(code); return result; },
-        getSession: async () => result,
-        updateUser: async () => result,
-        signUp: async data => { calls.push(data.options.emailRedirectTo); return result; },
-        resetPasswordForEmail: async (_, options) => { calls.push(options.redirectTo); return result; }
-      } };
-    }
-  }
-};
-
-const auth = import('../js/supabase.js');
-
-beforeEach(() => {
-  storage.clear();
-  session.clear();
-  calls.length = 0;
+let cloud;
+global.window = { location: new URL(base), history: { replaceState(_, __, href) { window.location = new URL(href); } } };
+beforeEach(async () => {
+  ({ cloud } = await import('../js/firebase.js'));
   window.location = new URL(base);
-  result = { data: { session: { user: { id: 'test' } } }, error: null };
+  session.clear();
+  cloud.ensureClient = async () => ({ auth: {}, authSDK: sdk });
+  sdk.verifyPasswordResetCode = async () => 'fixture@example.test';
+  sdk.confirmPasswordReset = async () => {};
 });
+const visit = query => { window.location = new URL(base + query); return cloud.handleRecoveryRedirect(); };
 
-test('handles the actual implicit recovery callback once and removes URL credentials', async () => {
-  const { handleRecoveryRedirect } = await auth;
-  window.location = new URL('?tab=progress#access_token=access&refresh_token=refresh&type=recovery', base);
-  assert.deepEqual(await handleRecoveryRedirect(), { isRecovery: true, error: null });
+test('a regular URL never starts account recovery', async () => {
+  assert.deepEqual(await visit('?tab=progress'), { isRecovery: false, error: null });
   assert.equal(window.location.href, base + '?tab=progress');
-  assert.deepEqual(calls, [{ access_token: 'access', refresh_token: 'refresh' }]);
 });
-
-test('handles the PKCE recovery callback when marked by an existing request', async () => {
-  const { handleRecoveryRedirect } = await auth;
-  storage.set('il_awaiting_password_reset', 'true');
-  assert.deepEqual(await handleRecoveryRedirect(new URL('?code=code', base)), { isRecovery: true, error: null });
-  assert.deepEqual(calls, ['code']);
-  assert.equal(storage.has('il_awaiting_password_reset'), false);
+test('password reset email points back to the hosted subdirectory without query or fragment', async () => {
+  window.location = new URL(base + 'index.html?tab=progress#private');
+  sdk.sendPasswordResetEmail = async (_, email, opts) => {
+    assert.equal(opts.url, base);
+    assert.equal(email, 'fixture@example.test');
+  };
+  await cloud.resetPasswordForEmail('fixture@example.test');
 });
-
-test('a signup link stays a signup link when a password reset was previously requested', async () => {
-  const { handleRecoveryRedirect } = await auth;
-  storage.set('il_awaiting_password_reset', 'true');
-  const loc = new URL('#access_token=access&refresh_token=refresh&type=signup', base);
-  assert.deepEqual(await handleRecoveryRedirect(loc), { isRecovery: false, error: null });
-  assert.equal(calls.length, 1);
+test('reset link is scrubbed before verification and accepted only once', async () => {
+  sdk.verifyPasswordResetCode = async (_, code) => {
+    assert.equal(window.location.href, base + '?tab=today');
+    assert.equal(code, 'fixture');
+    return 'fixture@example.test';
+  };
+  assert.equal((await visit('?tab=today&mode=resetPassword&oobCode=fixture&apiKey=unused&continueUrl=other')).isRecovery, true);
+  assert.equal(await cloud.hasPendingRecovery(), true);
+  await cloud.updatePassword('replaced');
+  assert.equal(await cloud.hasPendingRecovery(), false);
+  await assert.rejects(cloud.updatePassword('reused'), { code: 'auth/expired-action-code' });
 });
-
-test('a clean URL leaves the client alone', async () => {
-  const { handleRecoveryRedirect } = await auth;
-  assert.deepEqual(await handleRecoveryRedirect(), { isRecovery: false, error: null });
-  assert.deepEqual(calls, []);
-});
-
-test('recognizes a declined Google sign-in and clears its callback', async () => {
-  const { handleRecoveryRedirect } = await auth;
-  window.location = new URL('?tab=today#error=access_denied&error_description=User+denied+access', base);
-  assert.deepEqual(await handleRecoveryRedirect(), {
-    isRecovery: false,
-    error: 'Sign-in was declined. Try Google again or sign in with email.'
-  });
-  assert.equal(window.location.href, base + '?tab=today');
-  assert.deepEqual(calls, []);
-});
-
-test('Supabase session errors and missing sessions do not open the password form', async () => {
-  const { handleRecoveryRedirect } = await auth;
-  const loc = new URL('#access_token=access&refresh_token=refresh&type=recovery', base);
-  result = { data: { session: null }, error: new Error('Link expired') };
-  assert.deepEqual(await handleRecoveryRedirect(loc), { isRecovery: false, error: 'Link expired' });
-  result = { data: { session: null }, error: null };
-  assert.match((await handleRecoveryRedirect(loc)).error, /incomplete or expired/);
-});
-
-test('error descriptions are decoded once and sensitive callback fragments are cleared', async () => {
-  const { handleRecoveryRedirect } = await auth;
-  storage.set('il_awaiting_password_reset', 'true');
-  window.location = new URL('#error=access_denied&error_description=Link+100%25+expired', base);
-  assert.deepEqual(await handleRecoveryRedirect(), { isRecovery: false, error: 'Link 100% expired' });
+test('old-provider session fragments never sign in or leak into the page URL', async () => {
+  const r = await visit('#access_token=old&refresh_token=old&type=recovery');
+  assert.equal(r.isRecovery, false);
+  assert.match(r.error, /expired/);
   assert.equal(window.location.href, base);
-  assert.equal(storage.has('il_awaiting_password_reset'), false);
 });
-
-test('signup and password reset use the same canonical Pages URL', async () => {
-  const { signUpWithEmail, resetPasswordForEmail } = await auth;
-  window.location = new URL('index.html?tab=today', base);
-  await signUpWithEmail('user@example.test', 'test-password');
-  await resetPasswordForEmail('user@example.test');
-  assert.deepEqual(calls, [base, base]);
-});
-
-test('a verified reset can be reopened after navigation and is cleared after updating the password', async () => {
-  const { handleRecoveryRedirect, hasPendingRecovery, updatePassword } = await auth;
-  assert.equal(await hasPendingRecovery(), false);
-  window.location = new URL('#access_token=access&refresh_token=refresh&type=recovery', base);
-  await handleRecoveryRedirect();
+test('declining OAuth returns an actionable message and cleans up', async () => {
+  assert.match((await visit('#error=access_denied')).error, /declined/);
   assert.equal(window.location.href, base);
-  assert.equal(await hasPendingRecovery(), true);
-  await updatePassword('new-test-password');
-  assert.equal(await hasPendingRecovery(), false);
 });
-
-test('an expired recovery or a different signed-in user cannot resume the reset prompt', async () => {
-  const { hasPendingRecovery } = await auth;
-  session.set('il.recovery-session', JSON.stringify({ userId: 'test', expiresAt: Date.now() - 1 }));
-  assert.equal(await hasPendingRecovery(), false);
-  session.set('il.recovery-session', JSON.stringify({ userId: 'other', expiresAt: Date.now() + 10000 }));
-  assert.equal(await hasPendingRecovery(), false);
+test('missing, incorrect and expired recovery codes cannot change a password', async () => {
+  assert.equal((await visit('?mode=resetPassword')).isRecovery, false);
+  assert.equal((await visit('?mode=verifyEmail&oobCode=bad')).isRecovery, false);
+  sdk.verifyPasswordResetCode = async () => { throw { code: 'auth/invalid-action-code' }; };
+  assert.match((await visit('?mode=resetPassword&oobCode=invalid')).error, /expired/);
+  assert.equal(await cloud.hasPendingRecovery(), false);
+  await assert.rejects(cloud.updatePassword('blocked'), { code: 'auth/expired-action-code' });
+});
+test('a failed reset can be retried without requesting another valid code', async () => {
+  await visit('?mode=resetPassword&oobCode=fixture');
+  sdk.confirmPasswordReset = async () => { throw { code: 'auth/weak-password' }; };
+  await assert.rejects(cloud.updatePassword('short'), { code: 'auth/weak-password' });
+  assert.equal(await cloud.hasPendingRecovery(), true);
+  sdk.confirmPasswordReset = async () => {};
+  await cloud.updatePassword('long-enough');
+});
+test('credential errors do not identify which part of login was incorrect', () => {
+  const messages = ['auth/user-not-found','auth/invalid-credential','auth/wrong-password'].map(code => cloud.authErrorMessage({ code }));
+  assert.equal(new Set(messages).size, 1);
+  assert.match(messages[0], /incorrect/);
+});
+test('popup dismissal, blocked popups and network errors give recovery options', () => {
+  assert.match(cloud.authErrorMessage({ code: 'auth/popup-closed-by-user' }), /cancelled/);
+  assert.match(cloud.authErrorMessage({ code: 'auth/popup-blocked' }), /pop-ups/);
+  assert.match(cloud.authErrorMessage(new Error('fetch failed')), /device/);
+});
+test('the standalone URL never starts a cloud session', () => {
+  window.location = new URL('file:///standalone.html');
+  assert.equal(cloud.supportsCloudAuth(), false);
+});
+test('Google returns require same-tab state and nonce, scrub fragments and use Firebase verification once', async () => {
+  const key = 'il.firebase.google-request';
+  const request = { nonce: 'fixture', state: 'one-use', audience: 'test-client', expires: Date.now() + 30000 };
+  const payload = { nonce: 'fixture', iss: 'https://accounts.google.com', aud: 'test-client' };
+  const token = 'test.' + Buffer.from(JSON.stringify(payload)).toString('base64url') + '.test';
+  const callback = '#state=one-use&id_token=' + token;
+  let calls = 0;
+  sdk.GoogleAuthProvider = { credential: value => ({ value }) };
+  sdk.signInWithCredential = async (_, input) => {
+    assert.equal(input.value, token);
+    assert.equal(window.location.hash, '');
+    calls++;
+  };
+  for (const change of [{ nonce: 'wrong' }, { audience: 'wrong' }, { state: 'wrong' }, { expires: 1 }]) {
+    session.set(key, JSON.stringify({ ...request, ...change }));
+    assert.match((await visit(callback)).error, /expired/);
+    assert.equal(window.location.hash, '');
+  }
+  assert.equal(calls, 0);
+  session.set(key, JSON.stringify(request));
+  assert.equal((await visit(callback)).error, null);
+  assert.match((await visit(callback)).error, /expired/);
+  assert.equal(calls, 1);
+});
+test('Unicode history spans multiple chunks without losing a single byte', async () => {
+  const { encodeFirebaseBackup, decodeFirebaseBackup } = await import('../js/firebase-backup.js');
+  const state = { w: [], m: [], s: [{ notes: '👩🏿‍🦳🏋🏻‍♂️'.repeat(36000) }] };
+  const [payload, ...rest] = encodeFirebaseBackup(state);
+  assert.ok(rest.length);
+  const header = { version: 1, revision: 2, count: rest.length + 1, payload };
+  const pieces = rest.map((payload, i) => ({ index: i + 1, revision: 2, payload }));
+  assert.deepEqual(decodeFirebaseBackup(header, pieces), state);
+  assert.throws(() => decodeFirebaseBackup(header, []), /Incomplete/);
+  pieces[0].revision = 1;
+  assert.throws(() => decodeFirebaseBackup(header, pieces), /Incomplete/);
+});
+test('reject unknown backup versions, malformed logs and excessive sizes', async () => {
+  const { encodeFirebaseBackup, decodeFirebaseBackup } = await import('../js/firebase-backup.js');
+  assert.throws(() => decodeFirebaseBackup({ version: 2 }, []), /Unsupported/);
+  assert.throws(() => decodeFirebaseBackup({ version: 1, revision: 1, count: 1, payload: '{}' }, []), /Invalid/);
+  assert.throws(() => encodeFirebaseBackup({ text: 'x'.repeat(10000000) }), /large/);
 });

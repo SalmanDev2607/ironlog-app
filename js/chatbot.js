@@ -14,7 +14,7 @@ import {
   formatWeight 
 } from './state.js';
 
-import { getClient } from './supabase.js';
+import { cloud } from './firebase.js';
 
 import { ICONS } from './icons.js';
 
@@ -113,12 +113,12 @@ Open an exercise for written form steps and a video. You can also select Guide d
   },
   {
     id: 'cloud_sync_offline',
-    title: 'Offline-First Architecture & Supabase Cloud Sync',
+    title: 'Offline training and Firebase backup',
     category: 'sync',
-    keywords: ['offline', 'cloud', 'sync', 'supabase', 'backup', 'guest', 'account', 'login', 'signup', 'merge', 'storage'],
+    keywords: ['offline', 'cloud', 'sync', 'firebase', 'supabase', 'backup', 'guest', 'account', 'login', 'signup', 'merge', 'storage'],
     content: `IronLog saves training on your device while you work:
 • An account is optional for logging workouts, measurements, and weight.
-• When signed in, changes are backed up to Supabase in the background as connectivity allows.
+• When signed in, saved sessions and measurements are backed up to Firestore in the background as connectivity allows.
 • You can download a JSON backup from Settings at any time.`
   },
   {
@@ -159,7 +159,7 @@ const OFF_TOPIC_TRIGGERS = [
 
 // Scope domain keywords
 const SCOPE_KEYWORDS = [
-  'sync', 'cloud', 'supabase', 'backup', 'export', 'import',
+  'sync', 'cloud', 'firebase', 'supabase', 'backup', 'export', 'import',
   'csv', 'json', 'theme', 'dark', 'light', 'offline', 'guest', 'account', 'login',
   'signup', 'password', 'reset', 'unit', 'units', 'kg', 'lbs', 'cm',
   'setting', 'settings', 'cache',
@@ -432,7 +432,7 @@ export function retrieveRagChunks(query, topK = 3) {
 }
 
 // -------------------------------------------------------------
-// Supabase pgvector Semantic Search & Embeddings
+// Firestore Semantic Search & Embeddings
 // -------------------------------------------------------------
 
 /**
@@ -493,50 +493,32 @@ export async function generateEmbedding(text, apiKey, provider = 'gemini', signa
 }
 
 /**
- * Query Supabase pgvector match_ironlog_documents RPC
+ * Query the shared Firestore training library
  */
-export async function searchSupabasePgVector(query, apiKey, provider = 'gemini', topK = 3, cancelSignal) {
+export async function searchCloudKnowledge(query, apiKey, provider = 'gemini', topK = 3, cancelSignal) {
   try {
-    const client = getClient();
+    const client = cloud.getClient();
     if (!client || !EMBEDDING_MODELS[provider]) return null;
 
     const signal = assistantSignal(cancelSignal, 4000);
     const queryEmbedding = await generateEmbedding(query, apiKey, provider, signal);
     if (!queryEmbedding) return null;
 
-    const request = client.rpc('match_ironlog_documents', {
-      query_embedding: queryEmbedding,
-      query_model: EMBEDDING_MODELS[provider],
-      match_threshold: 0.35,
-      match_count: topK
-    });
-    const { data, error } = await (signal ? request.abortSignal(signal) : request);
-
-    if (error || !Array.isArray(data) || data.length === 0) {
-      return null;
-    }
-
-    return data.map(row => ({
-      id: row.id,
-      title: row.title,
-      category: row.category,
-      content: row.content,
-      similarity: row.similarity
-    }));
+    return await client.searchKnowledge(queryEmbedding, EMBEDDING_MODELS[provider], topK);
   } catch (err) {
-    console.warn('Supabase pgvector query bypassed:', err.message);
+    console.warn('Cloud search unavailable:', err.message);
     return null;
   }
 }
 
 /**
- * Hybrid RAG Retrieval: Supabase pgvector when online, Local BM25 fallback when offline
+ * Hybrid RAG Retrieval: Firestore when online, Local BM25 fallback when offline
  */
 export async function retrieveHybridChunks(query, apiKey = '', provider = 'gemini', topK = 3, cancelSignal) {
   if (apiKey && typeof navigator !== 'undefined' && navigator.onLine) {
-    const vectorChunks = await searchSupabasePgVector(query, apiKey, provider, topK, cancelSignal);
+    const vectorChunks = await searchCloudKnowledge(query, apiKey, provider, topK, cancelSignal);
     if (vectorChunks && vectorChunks.length > 0) {
-      return { chunks: vectorChunks, source: 'supabase-pgvector' };
+      return { chunks: vectorChunks, source: 'firestore' };
     }
   }
 
@@ -545,14 +527,14 @@ export async function retrieveHybridChunks(query, apiKey = '', provider = 'gemin
 }
 
 /**
- * Sync & embed the local corpus chunks into Supabase ironlog_rag_documents table
+ * Sync & embed the local corpus chunks into the shared Firestore collection
  */
-export async function syncCorpusToSupabase(apiKey, provider = 'gemini', onProgress = null) {
-  const client = getClient();
-  if (!client) throw new Error('Supabase is not configured.');
+export async function syncSharedCorpus(apiKey, provider = 'gemini', onProgress = null) {
+  const client = cloud.getClient();
+  if (!client) throw new Error('Sign in to update the shared search index.');
   if (!apiKey) throw new Error('API key is required to generate vector embeddings.');
 
-  if (!isCorpusAdmin()) throw new Error('Corpus updates require the Supabase admin role.');
+  if (!isCorpusAdmin()) throw new Error('Corpus updates require the admin role.');
   const model = EMBEDDING_MODELS[provider];
   if (!model) throw new Error('Choose Gemini or OpenAI to generate embeddings.');
   let synced = 0;
@@ -560,7 +542,7 @@ export async function syncCorpusToSupabase(apiKey, provider = 'gemini', onProgre
     onProgress?.(index + 1, IRONLOG_RAG_CORPUS.length, chunk.title);
     const embedding = await generateEmbedding(`${chunk.title}\n${chunk.content}`, apiKey, provider);
     if (!embedding || embedding.length !== 768) throw new Error('Could not generate a 768-dimensional embedding.');
-    const { error } = await client.from('ironlog_rag_documents').upsert({
+    const row = {
       id: chunk.id,
       title: chunk.title,
       category: chunk.category,
@@ -568,8 +550,8 @@ export async function syncCorpusToSupabase(apiKey, provider = 'gemini', onProgre
       embedding,
       embedding_model: model,
       updated_at: new Date().toISOString()
-    }, { onConflict: 'id' });
-    if (error) throw new Error(error.message);
+    };
+    await client.saveKnowledge(row);
     synced++;
   }
   return { total: IRONLOG_RAG_CORPUS.length, synced };
@@ -655,7 +637,7 @@ ${query}`
 }
 
 // -------------------------------------------------------------
-// Supabase enforces the same role in its row-level security policy.
+// Firestore enforces this role using a server-issued custom claim.
 function isCorpusAdmin() {
   return typeof window !== 'undefined' && window.IronLog?.getCurrentUser()?.app_metadata?.role === 'admin';
 }
@@ -1358,7 +1340,7 @@ export async function askChatbot(query, { history = [], signal, onDelta } = {}) 
     };
   }
 
-  // 3. RAG Retrieval Step: Retrieve relevant knowledge chunks (Supabase pgvector or local BM25)
+  // 3. RAG Retrieval Step: Retrieve relevant knowledge chunks (Firestore or local BM25)
   const retrievalResult = useCloud
     ? await retrieveHybridChunks(trimmed, aiConfig.apiKey, aiConfig.provider, 3, signal)
     : { chunks: retrieveRagChunks(trimmed), source: 'local-bm25' };
@@ -1367,7 +1349,7 @@ export async function askChatbot(query, { history = [], signal, onDelta } = {}) 
 
   // 4. Generation Step: Cloud LLM or Local RAG Engine
   let generatedResponse = '';
-  let source = retrievalResult.source === 'supabase-pgvector' ? 'rag-pgvector' : 'rag-local';
+  let source = retrievalResult.source === 'firestore' ? 'rag-firestore' : 'rag-local';
 
   if (useCloud && owner === getLocalAccount()) {
     try {
@@ -1680,7 +1662,7 @@ export function openAiConfigModal() {
       <div class="data-actions" style="margin-top:14px">
         <button type="submit">Save settings</button>
         ${hasKey ? '<button type="button" class="g" onclick="IronLogChat.removeApiKey()">Remove key</button>' : ''}
-        ${isCorpusAdmin() ? '<button type="button" class="g" id="btn_sync_pgvector" onclick="IronLogChat.handleSyncCorpus()">Update shared search index</button>' : ''}
+        ${isCorpusAdmin() ? '<button type="button" class="g" id="btn_sync_knowledge" onclick="IronLogChat.handleSyncCorpus()">Update shared search index</button>' : ''}
       </div>
     </form>
   `;
@@ -1896,7 +1878,7 @@ if (typeof window !== 'undefined') {
       const config = getAiConfig();
       const provider = document.getElementById('ai_provider').value;
       const apiKey = enteredKey || (provider === config.provider ? config.apiKey : '');
-      const btn = document.getElementById('btn_sync_pgvector');
+      const btn = document.getElementById('btn_sync_knowledge');
 
       if (!apiKey) {
         if (window.IronLog && window.IronLog.showToast) {
@@ -1907,19 +1889,19 @@ if (typeof window !== 'undefined') {
 
       if (btn) {
         btn.disabled = true;
-        btn.textContent = 'Embedding & Uploading to Supabase...';
+        btn.textContent = 'Updating shared search index…';
       }
 
       try {
-        const res = await syncCorpusToSupabase(apiKey, provider, (curr, total, title) => {
+        const res = await syncSharedCorpus(apiKey, provider, (curr, total, title) => {
           if (btn) btn.textContent = `Embedding [${curr}/${total}]: ${title.slice(0, 20)}...`;
         });
-        if (btn) btn.textContent = `✅ Synced ${res.synced}/${res.total} Chunks to pgvector!`;
+        if (btn) btn.textContent = `✅ Synced ${res.synced}/${res.total} search entries.`;
         if (window.IronLog && window.IronLog.showToast) {
-          window.IronLog.showToast(`Successfully synced ${res.synced} chunks to Supabase pgvector!`);
+          window.IronLog.showToast(`Updated ${res.synced} shared search entries.`);
         }
       } catch (err) {
-        if (btn) btn.textContent = '❌ Sync Failed (Run SQL Migration first)';
+        if (btn) btn.textContent = '❌ Could not update the shared search index';
         if (window.IronLog && window.IronLog.showToast) {
           window.IronLog.showToast(`Sync error: ${err.message}`);
         }
@@ -1927,7 +1909,7 @@ if (typeof window !== 'undefined') {
         setTimeout(() => {
           if (btn) {
             btn.disabled = false;
-            btn.textContent = '⚡ Sync & Embed Corpus to Supabase pgvector';
+            btn.textContent = 'Update shared search index';
           }
         }, 3500);
       }

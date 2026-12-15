@@ -10,6 +10,7 @@
 !css/**
 !js
 !js/**/*.js
+!js/vendor/**
 !icons
 !icons/**
 !assets

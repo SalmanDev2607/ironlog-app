@@ -17,7 +17,7 @@ Select **Get started** to preview an IronLog plan or choose your own workout. Yo
 
 ### ☁️ Cloud Sync & User Accounts
 - **Offline-First Architecture**: Log sets, track weights, and view workouts completely offline. When connectivity is restored, changes automatically sync to the cloud in the background.
-- **Supabase Cloud Synchronization**: Securely backs up workout history, body measurements, and custom routines with database Row-Level Security (RLS).
+- **Firebase cloud backup** saves completed workouts, measurements and routines in a private Firestore log per account.
 - **Flexible Authentication**:
   - Sign in with **Email & Password** or **Google OAuth 2.0**.
   - **Local mode**: Log workouts and view your history without signing in.
@@ -113,11 +113,13 @@ npm test
 
 The suite checks syntax, auth redirects, sync and backup behavior, training calculations, assistant responses, and standalone generation.
 
-The optional `node tests/browser-smoke.cjs` suite runs with Playwright installed separately. Set `IRONLOG_PLAYWRIGHT_MODULE` to the installed Playwright module path if needed and `IRONLOG_CHROME_PATH` to use an existing Chrome installation. You can select `firefox` or `webkit` with `IRONLOG_BROWSER_ENGINE` after installing that Playwright browser. The suite starts its own loopback server and uses simulated Supabase accounts.
+The optional `node tests/browser-smoke.cjs` suite runs with Playwright installed separately. Set `IRONLOG_PLAYWRIGHT_MODULE` to the installed Playwright module path if needed and `IRONLOG_CHROME_PATH` to use an existing Chrome installation. You can select `firefox` or `webkit` with `IRONLOG_BROWSER_ENGINE` after installing that Playwright browser. The suite starts its own loopback server and uses simulated Firebase accounts.
 
-The optional `node tests/supabase-smoke.cjs` suite uses an isolated Supabase CLI project and Mailpit to exercise real email confirmation, password recovery, and cross-browser cloud backup. Set the local auth site URL and allowed redirect to `http://127.0.0.1:56310/ironlog-app/`, enable email confirmations, and apply [the backup schema](supabase/user-data-setup.sql) to the temporary project. Save the output of `supabase status -o json` to a private file, pass its path through `IRONLOG_SUPABASE_STATUS_PATH`, and keep that file outside Git. The test checks that the API and Mailpit URLs are loopback addresses before creating any users.
+Firebase uses the free Spark project `ironlog-app-178a8` and its default Firestore database in Mumbai. Email/password and Google are enabled. The GitHub Pages domain must stay authorized, with the exact Google callback `https://salmandev2607.github.io/ironlog-app/`. The public web settings in `js/firebase-config.js` contain no administrative credential. The app requests the Firebase modules in `js/vendor/` only when cloud features are used.
 
-For a new Supabase project, apply [the backup schema](supabase/user-data-setup.sql) in the SQL editor. For the existing project, review and apply it to use server-issued backup revisions and explicit authenticated backup policies. See the [maintenance report](IRONLOG-REPAIR.md) for production status.
+Run the optional Firebase integration tests with the Firebase CLI, Java, Playwright, firebase and @firebase/rules-unit-testing installed separately. Start `firebase emulators:start --project demo-ironlog --only auth,firestore` and run `node tests/firebase-rules.cjs` and `node tests/firebase-browser.cjs`. The latter accepts the same browser settings as the smoke suite. Both use disposable local test data. Use `firebase deploy --only firestore:rules,firestore:indexes --project ironlog-app-178a8` to apply reviewed policy changes.
+
+Earlier Supabase users and records remain in the old project. No automatic transfer was requested. Download the current local log before switching accounts, then use Settings → Import backup after signing in to Firebase. The SQL under `supabase/` is historical.
 
 ---
 
@@ -136,7 +138,7 @@ ironlog-app/
 │   ├── app.js            # Main controller, router, auth modals & view renderers
 │   ├── state.js          # Persistent state, local storage & cloud save listeners
 │   ├── exercises.js      # exercise library and built-in routines
-│   ├── supabase.js       # Supabase client, auth handlers & recovery token parser
+│   ├── firebase.js       # Firebase Authentication and Firestore integration
 │   ├── sync.js           # Offline-first sync engine & state merger
 │   ├── timer.js          # Audio chime synthesizer, haptics & rest timer
 │   └── icons.js          # Vector SVG icon library
@@ -158,8 +160,8 @@ ironlog-app/
 
 ## 🔒 Security & Privacy
 
-- All user data stored in Supabase uses **Row-Level Security (RLS)** ensuring users can only read and write their own data.
-- Passwords are never stored in plain text and are managed via Supabase Auth.
+- Firestore rules restrict training backups to the authenticated owner.
+- Passwords are never stored in plain text and are managed via Firebase Authentication.
 - No tracking cookies, advertisements, or third-party behavioral analytics.
 - Guest mode keeps 100% of data locally on your device in `localStorage`.
 

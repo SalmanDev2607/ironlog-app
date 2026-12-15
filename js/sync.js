@@ -1,5 +1,5 @@
 // IronLog offline-first cloud backup.
-import { ensureClient, getClient, hasSavedAuthSession, supportsCloudAuth } from './supabase.js';
+import { cloud } from './firebase.js';
 import {
   getState, getLocalAccount, normalizeState, mergeTrainingStates,
   replaceSyncedState, setOnSaveListener, switchLocalAccount
@@ -55,10 +55,9 @@ async function synchronize(client, job) {
   try {
     setSyncStatus(SYNC_STATUS.SYNCING);
     for (let attempt = 0; attempt < 3; attempt++) {
-      const { data, error } = await client.from('user_data')
-        .select('state, updated_at').eq('user_id', userId).maybeSingle();
+      const data = await client.backup.read(userId);
       if (activeSync !== job) return false;
-      if (error) throw error;
+      if (data?.conflict) continue;
 
       const local = getState();
       const remote = data?.state ? normalizeState(data.state) : null;
@@ -71,21 +70,9 @@ async function synchronize(client, job) {
       }
 
       if (!remote || canonicalJson(snapshot) !== canonicalJson(cloudSnapshot(remote))) {
-        const updatedAt = new Date(Math.max(Date.now(), (Date.parse(data?.updated_at) || 0) + 1)).toISOString();
-        const row = { user_id: userId, state: snapshot, updated_at: updatedAt };
-        if (data) {
-          const update = client.from('user_data').update(row).eq('user_id', userId);
-          const matched = data.updated_at == null ? update.is('updated_at', null) : update.eq('updated_at', data.updated_at);
-          const result = await matched.select('user_id').maybeSingle();
-          if (activeSync !== job) return false;
-          if (result.error) throw result.error;
-          if (!result.data) continue;
-        } else {
-          const result = await client.from('user_data').insert(row);
-          if (activeSync !== job) return false;
-          if (result.error?.code === '23505') continue;
-          if (result.error) throw result.error;
-        }
+        const written = await client.backup.write(userId, snapshot, data?.revision || 0);
+        if (activeSync !== job) return false;
+        if (!written) continue;
       }
 
       lastSyncedTime = new Date();
@@ -105,7 +92,7 @@ export async function pullFromCloud() {
     setSyncStatus(SYNC_STATUS.OFFLINE);
     return false;
   }
-  const client = getClient();
+  const client = cloud.getClient();
   const userId = currentUser?.id;
   if (!client || !userId) return false;
   clearTimeout(pushTimer);
@@ -153,7 +140,7 @@ function applyAuthUser(user) {
   clearTimeout(pushTimer);
   pushTimer = undefined;
   activeSync = null;
-  if (user) switchLocalAccount(user.id);
+  if (user) switchLocalAccount('firebase:' + user.id);
   else if (getLocalAccount()) switchLocalAccount(null);
   currentUser = user || null;
   lastSyncedTime = null;
@@ -163,23 +150,17 @@ function applyAuthUser(user) {
 }
 
 export async function connectSync() {
-  if (!supportsCloudAuth() || authSubscription) return;
+  if (!cloud.supportsCloudAuth() || authSubscription) return;
   try {
-    const client = await ensureClient();
+    const client = await cloud.ensureClient();
     if (authSubscription) return;
-    const { data } = client.auth.onAuthStateChange((event, session) => {
-      // Avoid network work inside Supabase's auth callback. Initial session absence
-      // can indicate an unreachable server, so leave the browser's log accessible.
-      if (session?.user || event === 'SIGNED_OUT') {
-        try {
-          applyAuthUser(session?.user || null);
-        } catch (err) {
-          console.warn('Could not activate account on this device:', err.message);
-          setSyncStatus(SYNC_STATUS.ERROR);
-        }
+    authSubscription = client.listen(user => {
+      try {
+        if (user || currentUser) applyAuthUser(user);
+      } catch {
+        setSyncStatus(SYNC_STATUS.ERROR);
       }
     });
-    authSubscription = data.subscription;
   } catch (err) {
     setSyncStatus(navigator.onLine ? SYNC_STATUS.ERROR : SYNC_STATUS.OFFLINE);
   }
@@ -194,10 +175,10 @@ export function disconnectSync() {
 export function initSync(onUpdateCallback) {
   onUpdate = onUpdateCallback;
   setOnSaveListener(scheduleCloudPush);
-  if (!supportsCloudAuth()) return;
+  if (!cloud.supportsCloudAuth()) return;
   window.addEventListener('online', () => {
     if (currentUser) pullFromCloud();
-    else if (hasSavedAuthSession()) connectSync();
+    else if (cloud.hasSavedAuthSession()) connectSync();
   });
   window.addEventListener('offline', () => setSyncStatus(SYNC_STATUS.OFFLINE));
   document.addEventListener('visibilitychange', () => {

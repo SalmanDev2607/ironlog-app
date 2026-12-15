@@ -7,5 +7,9 @@ yarn-error.log*
 .env
 .env.*
 *.local
+.firebase/
+firebase-debug*.log
+firestore-debug*.log
+supabase/.temp/
 
 

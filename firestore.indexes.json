@@ -1,0 +1,8 @@
+{
+  "indexes": [],
+  "fieldOverrides": [
+    { "collectionGroup": "training", "fieldPath": "payload", "indexes": [] },
+    { "collectionGroup": "parts", "fieldPath": "payload", "indexes": [] },
+    { "collectionGroup": "knowledge", "fieldPath": "embedding", "indexes": [] }
+  ]
+}

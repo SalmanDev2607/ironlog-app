@@ -62,20 +62,7 @@ import {
 
 import { ICONS } from './icons.js';
 
-import {
-  signUpWithEmail,
-  signInWithEmail,
-  signInWithGoogle,
-  signOutUser,
-  resetPasswordForEmail,
-  updatePassword,
-  handleRecoveryRedirect,
-  hasPendingRecovery,
-  hasSavedAuthSession,
-  getClient,
-  supportsCloudAuth,
-  authErrorMessage
-} from './supabase.js';
+import { cloud } from './firebase.js';
 
 import {
   initSync,
@@ -150,17 +137,17 @@ export async function initApp() {
     renderApp();
   });
   window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', applyTheme);
-  if (!supportsCloudAuth()) return;
-  const recovery = await handleRecoveryRedirect();
+  if (!cloud.supportsCloudAuth()) return;
+  const recovery = await cloud.handleRecoveryRedirect();
   if (recovery.error) {
     if (!$('auth_error')) await IronLog.openAuthModal();
     if ($('auth_error')) showFormError($('auth_error'), recovery.error);
     else showToast(recovery.error);
-  } else if (recovery.isRecovery || await hasPendingRecovery()) {
+  } else if (recovery.isRecovery || await cloud.hasPendingRecovery()) {
     IronLog.showPasswordResetForm();
     return;
   }
-  if (hasSavedAuthSession() || getClient()) connectSync();
+  if (cloud.hasSavedAuthSession() || cloud.getClient()) connectSync();
 }
 
 function escapeMarkup(value) {
@@ -395,7 +382,7 @@ function renderHeader({ setup = false } = {}) {
         </div>
       </div>
       <div class="app-actions">
-        <button ${supportsCloudAuth() ? '' : 'hidden'} class="sync-pill" data-sync-button onclick="IronLog.openAuthModal()" title="${status.description}">
+        <button ${cloud.supportsCloudAuth() ? '' : 'hidden'} class="sync-pill" data-sync-button onclick="IronLog.openAuthModal()" title="${status.description}">
           <span class="sync-dot ${status.dot}"></span>
           <span>${status.label}</span>
         </button>
@@ -564,7 +551,7 @@ function showFormError(box, message, field) {
 }
 
 function renderAuthLandingView() {
-  const onlineApp = supportsCloudAuth();
+  const onlineApp = cloud.supportsCloudAuth();
   return `
     <section class="welcome">
       <header class="welcome-header">
@@ -1699,7 +1686,7 @@ function renderSettingsView() {
         onchange="IronLog.updateSetting('hapticsEnabled', this.checked)"> Vibrate on supported devices</label>` : ''}
     </div>
 
-    ${supportsCloudAuth() ? `<div class="c">
+    ${cloud.supportsCloudAuth() ? `<div class="c">
       <div class="r sb">
         <h3>Cloud backup</h3>
         <button class="sync-pill" data-sync-button title="${status.description}" onclick="IronLog.openAuthModal()">
@@ -3323,8 +3310,9 @@ window.IronLog = {
   currentAuthTab: 'signin',
 
   async openAuthModal(initialTab = 'signin') {
-    if (!supportsCloudAuth()) return;
-    if (await hasPendingRecovery()) {
+    if (!cloud.supportsCloudAuth()) return;
+    if (navigator.onLine) void connectSync();
+    if (await cloud.hasPendingRecovery()) {
       IronLog.showPasswordResetForm();
       return;
     }
@@ -3344,7 +3332,10 @@ window.IronLog = {
       return;
     }
     IronLog.currentAuthTab = initialTab;
+    const previousLog = getLocalAccount() && !getLocalAccount().startsWith('firebase:');
     openModal(`<h2>Sign in to IronLog</h2><p class="mu">Back up your training and access it on another device.</p>
+      <p class="mu-sm">Previously used IronLog? Use Google or create a new email account. Your old cloud history won’t transfer automatically.</p>
+      ${previousLog ? '<p class="mu-sm">Save the log open on this device before switching. After signing in, choose Settings → Import backup.</p><button type="button" class="g w" onclick="IronLog.exportBackup()">Download current log</button>' : ''}
       <div class="auth-card">${renderAuthFields()}</div>
       <button class="g w" style="margin-top:12px" onclick="IronLog.closeModal()">Close</button>`);
   },
@@ -3401,7 +3392,7 @@ window.IronLog = {
     try {
       await pendingSignOut;
       await connectSync();
-      const result = signingUp ? await signUpWithEmail(email, password) : await signInWithEmail(email, password);
+      const result = signingUp ? await cloud.signUpWithEmail(email, password) : await cloud.signInWithEmail(email, password);
       if (result.session) {
         closeModal();
         showToast('Signed in.');
@@ -3410,7 +3401,7 @@ window.IronLog = {
         closeModal();
       }
     } catch (err) {
-      showFormError(errorBox, authErrorMessage(err));
+      showFormError(errorBox, cloud.authErrorMessage(err));
     } finally {
       button.disabled = false;
       button.textContent = signingUp ? 'Create account' : 'Sign in';
@@ -3457,21 +3448,15 @@ window.IronLog = {
       btn.textContent = 'Sending…';
       errBox.hidden = true;
       emailField.removeAttribute('aria-invalid');
-      if (typeof localStorage !== 'undefined') {
-        localStorage.setItem('il_awaiting_password_reset', 'true');
-      }
       await pendingSignOut;
-      await resetPasswordForEmail(emailField.value.trim());
+      await cloud.resetPasswordForEmail(emailField.value.trim());
       if (successBox) {
         successBox.textContent = 'Check your email for a password reset link. It may be in your spam folder.';
         successBox.style.display = 'block';
       }
       if (btn) { btn.style.display = 'none'; }
     } catch (err) {
-      if (typeof localStorage !== 'undefined') {
-        localStorage.removeItem('il_awaiting_password_reset');
-      }
-      showFormError(errBox, authErrorMessage(err));
+      showFormError(errBox, cloud.authErrorMessage(err));
     } finally {
       if (btn && btn.style.display !== 'none') { btn.disabled = false; btn.textContent = 'Send Reset Link'; }
     }
@@ -3512,15 +3497,13 @@ window.IronLog = {
     try {
       if (btn) { btn.disabled = true; btn.textContent = 'Updating...'; }
       if (errBox) errBox.style.display = 'none';
-      await updatePassword(password);
-      if (typeof localStorage !== 'undefined') {
-        localStorage.removeItem('il_awaiting_password_reset');
-      }
-      showToast('Password updated. You’re signed in.');
+      await cloud.updatePassword(password);
+      showToast('Password updated. Sign in with your new password.');
       closeModal();
       await connectSync();
+      if (!getSyncStatus().user) await IronLog.openAuthModal();
     } catch (err) {
-      if (errBox) { errBox.textContent = authErrorMessage(err); errBox.style.display = 'block'; }
+      if (errBox) { errBox.textContent = cloud.authErrorMessage(err); errBox.style.display = 'block'; }
     } finally {
       if (btn) { btn.disabled = false; btn.textContent = 'Update Password'; }
     }
@@ -3536,9 +3519,11 @@ window.IronLog = {
     IronLog.clearAuthError();
     try {
       await pendingSignOut;
-      await signInWithGoogle();
+      await connectSync();
+      await cloud.signInWithGoogle();
+      closeModal();
     } catch (err) {
-      const message = authErrorMessage(err);
+      const message = cloud.authErrorMessage(err);
       const errorBox = $('auth_error');
       if (errorBox) {
         showFormError(errorBox, message);
@@ -3558,14 +3543,14 @@ window.IronLog = {
     const guestPass = sessionStorage.getItem('il_guest_pass');
     sessionStorage.removeItem('il_guest_pass');
     closeModal();
-    pendingSignOut = signOutUser();
+    pendingSignOut = cloud.signOutUser();
     try {
       await pendingSignOut;
       disconnectSync();
       showToast('Signed out on this device.');
     } catch (err) {
       if (guestPass) sessionStorage.setItem('il_guest_pass', guestPass);
-      showToast(authErrorMessage(err));
+      showToast(cloud.authErrorMessage(err));
     } finally {
       pendingSignOut = null;
     }
@@ -3601,7 +3586,7 @@ if (typeof document !== 'undefined') {
   }
 
   // Register service worker for offline PWA
-  if ('serviceWorker' in navigator && supportsCloudAuth()) {
+  if ('serviceWorker' in navigator && cloud.supportsCloudAuth()) {
     navigator.serviceWorker.register('./sw.js').catch(err => {
       console.warn('ServiceWorker registration error:', err);
     });

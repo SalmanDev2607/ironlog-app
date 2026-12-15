@@ -9,6 +9,7 @@ const PUBLIC_FILES = new Set([
   '/sw.js', '/README.md', '/IRONLOG-REPAIR.md', '/assets/barbell-hero.jpg'
 ]);
 const PUBLIC_ASSET = /^\/(?:css\/[\w-]+\.css|js\/[\w-]+\.js|icons\/[\w-]+\.(?:svg|png|ico))$/i;
+const FIREBASE_ASSET = /^\/js\/vendor\/firebase-13\.5\.1\/(?:firebase-(?:app|auth|firestore-lite)\.js|(?:LICENSE|NOTICE)\.txt)$/;
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',
   '.css': 'text/css; charset=utf-8',
@@ -26,7 +27,7 @@ function resolvePublicAsset(urlPath, basePath = '/') {
   let asset = '/' + urlPath.slice(basePath.length);
   if (asset === '/') asset = '/index.html';
   if (asset === '/privacy') asset = '/privacy.html';
-  return PUBLIC_FILES.has(asset) || PUBLIC_ASSET.test(asset) ? asset : null;
+  return PUBLIC_FILES.has(asset) || PUBLIC_ASSET.test(asset) || FIREBASE_ASSET.test(asset) ? asset : null;
 }
 
 function createAppServer({ basePath = '/' } = {}) {

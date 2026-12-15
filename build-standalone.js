@@ -26,7 +26,8 @@ const stateJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'state.js'
 const timerJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'timer.js'), 'utf8'));
 const iconsJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'icons.js'), 'utf8'));
 const chatbotJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'chatbot.js'), 'utf8'));
-const supabaseJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'supabase.js'), 'utf8'));
+const cloudJs = ['firebase-config', 'firebase-backup', 'firebase']
+  .map(name => stripModules(fs.readFileSync(path.join(rootDir, 'js', name + '.js'), 'utf8'))).join('\n');
 const syncJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'sync.js'), 'utf8'));
 const appJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'app.js'), 'utf8'));
 
@@ -82,8 +83,8 @@ ${timerJs}
 // --- icons.js ---
 ${iconsJs}
 
-// --- supabase.js ---
-${supabaseJs}
+// --- Firebase cloud services (hosted app only) ---
+${cloudJs}
 
 // --- sync.js ---
 ${syncJs}

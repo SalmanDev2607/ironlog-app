@@ -1,0 +1,9 @@
+Firebase JavaScript SDK 13.5.1
+Copyright Google LLC. Distributed under the Apache License 2.0.
+Source https://www.gstatic.com/firebasejs/13.5.1/
+Changes for IronLog include relative firebase-app.js imports and removal of source map references.
+
+Upstream SHA-256 digests
+5e91c45ba27eba8764731a071d7892413bd3aede7d5ea3ad718bbb82c61b9115  firebase-app.js
+ff4b1670d5e7b94fb34f9cb5e74268bba34cbc7c3820898ff5c50dd7afeac2a7  firebase-auth.js
+ef7cd75a1347fd49b53c2e77c6f941b2e1b5ec1a8319bf80ac979ea3202f8fb9  firebase-firestore-lite.js

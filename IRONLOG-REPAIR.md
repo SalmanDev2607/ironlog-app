@@ -4,6 +4,14 @@ December 10–15, 2026
 
 The production site is [IronLog on GitHub Pages](https://salmandev2607.github.io/ironlog-app/). The repository is [SalmanDev2607/ironlog-app](https://github.com/SalmanDev2607/ironlog-app). The configured personal SSH key authenticated as `SalmanDev2607`.
 
+## December 15 Firebase release
+
+- IronLog now uses Firebase Authentication and the free default Firestore database in Mumbai. The earlier Supabase project remains untouched. Its account list and cloud records were not imported.
+- Returning users can download a local backup before switching, then sign in with Google or create an email account and import that file from Settings. A separate storage key keeps each Firebase profile apart from old logs.
+- The published Google sign-in flow uses Firebase to request an authorization URL for the exact GitHub Pages callback. IronLog verifies the return against the initiating tab and passes the credential to Firebase. The browser removes callback information from its address bar before verification.
+- Private backups use revision checks and atomic transactions. Stored JSON can span several documents. The assistant keeps its offline library and can search an administrator-published Firestore collection.
+- The earlier sections below describe previous releases and test runs.
+
 ## December 15 QA and repairs
 
 - Reproduced 12 issues in fresh guest sessions on GitHub Pages and in the local baseline. The corrected build passed the same 12 checks in Chrome, Firefox and WebKit.

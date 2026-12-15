@@ -7,6 +7,10 @@ test('the development server routes only public site assets and preserves the pr
   assert.equal(resolvePublicAsset('/privacy'), '/privacy.html');
   assert.equal(resolvePublicAsset('/sw.js'), '/sw.js');
   assert.equal(resolvePublicAsset('/js/app.js'), '/js/app.js');
+  const sdk = '/js/vendor/firebase-13.5.1/firebase-auth.js';
+  assert.equal(resolvePublicAsset(sdk), sdk);
+  assert.equal(resolvePublicAsset('/js/vendor/firebase-13.5.1/anything.js'), null);
+  assert.equal(resolvePublicAsset('/firestore.rules'), null);
   assert.equal(resolvePublicAsset('/ironlog-app/css/styles.css', '/ironlog-app/'), '/css/styles.css');
   assert.equal(resolvePublicAsset('/assets/barbell-hero.jpg'), '/assets/barbell-hero.jpg');
   assert.equal(resolvePublicAsset('/icons/ironlog-192.png'), '/icons/ironlog-192.png');
