@@ -511,6 +511,31 @@ cloud.signOutUser = () => fake.authSDK.signOut();
     await personalContext.close();
     console.log('PASS goal-based workouts, equipment, scheduled days, exercise exclusions, and active plan preservation');
 
+    const outage = await browser.newContext({ serviceWorkers: 'block' });
+    const attempts = [];
+    await outage.route('https://fonts.googleapis.com/**', route => route.abort());
+    await outage.route('**/web-config.json', route => {
+      attempts.push(new URL(route.request().url()).hostname);
+      return route.abort();
+    });
+    const unavailable = await outage.newPage();
+    await unavailable.goto(app);
+    await unavailable.getByRole('button', { name: 'Sign in', exact: true }).click();
+    assert.deepEqual(attempts, []);
+    await unavailable.getByRole('button', { name: 'Continue with Google' }).click();
+    await unavailable.getByRole('alert').filter({ hasText: 'Check your connection' }).waitFor();
+    const hosts = ['ironlog-app-178a8.firebaseapp.com', 'ironlog-app-178a8.web.app'];
+    assert.deepEqual(attempts, hosts);
+    await unavailable.getByLabel('Email address').fill('offline@example.test');
+    await unavailable.getByLabel('Password', { exact: true }).fill('test-password');
+    await unavailable.locator('#auth_submit_btn').click();
+    await unavailable.getByRole('alert').filter({ hasText: 'Check your connection' }).waitFor();
+    assert.deepEqual(attempts, [...hosts, ...hosts]);
+    await unavailable.getByRole('button', { name: 'Continue on this device' }).click();
+    await unavailable.getByRole('heading', { name: 'How do you want to train?' }).waitFor();
+    await outage.close();
+    console.log('PASS each failed sign-in tries each config host once and preserves guest access');
+
     const desktop = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' });
     await desktop.route('**/js/firebase.js', route => route.fulfill({
       contentType: 'text/javascript', body: require('node:fs').readFileSync(join(root, 'js/firebase.js'), 'utf8') + '\n' + fakeClient

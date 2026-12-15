@@ -4502,7 +4502,7 @@ function applyAuthUser(user) {
   if (user) setTimeout(() => pullFromCloud(), 0);
 }
 
-async function connectSync() {
+async function connectSync({ required = false } = {}) {
   if (!cloud.supportsCloudAuth() || authSubscription) return;
   try {
     const client = await cloud.ensureClient();
@@ -4516,6 +4516,9 @@ async function connectSync() {
     });
   } catch (err) {
     setSyncStatus(navigator.onLine ? SYNC_STATUS.ERROR : SYNC_STATUS.OFFLINE);
+    // Interactive login must stop here. Otherwise the provider immediately
+    // repeats the same failed initialization and doubles the wait.
+    if (required) throw err;
   }
 }
 
@@ -9702,7 +9705,7 @@ window.IronLog = {
 
   async openAuthModal(initialTab = 'signin') {
     if (!cloud.supportsCloudAuth()) return;
-    if (navigator.onLine) void connectSync();
+    if (navigator.onLine && cloud.hasSavedAuthSession()) void connectSync();
     if (await cloud.hasPendingRecovery()) {
       IronLog.showPasswordResetForm();
       return;
@@ -9782,7 +9785,7 @@ window.IronLog = {
     button.textContent = signingUp ? 'Creating account…' : 'Signing in…';
     try {
       await pendingSignOut;
-      await connectSync();
+      await connectSync({ required: true });
       const result = signingUp ? await cloud.signUpWithEmail(email, password) : await cloud.signInWithEmail(email, password);
       if (result.session) {
         closeModal();
@@ -9910,7 +9913,7 @@ window.IronLog = {
     IronLog.clearAuthError();
     try {
       await pendingSignOut;
-      await connectSync();
+      await connectSync({ required: true });
       await cloud.signInWithGoogle();
       closeModal();
     } catch (err) {

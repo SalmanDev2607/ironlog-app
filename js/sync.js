@@ -149,7 +149,7 @@ function applyAuthUser(user) {
   if (user) setTimeout(() => pullFromCloud(), 0);
 }
 
-export async function connectSync() {
+export async function connectSync({ required = false } = {}) {
   if (!cloud.supportsCloudAuth() || authSubscription) return;
   try {
     const client = await cloud.ensureClient();
@@ -163,6 +163,9 @@ export async function connectSync() {
     });
   } catch (err) {
     setSyncStatus(navigator.onLine ? SYNC_STATUS.ERROR : SYNC_STATUS.OFFLINE);
+    // Interactive login must stop here. Otherwise the provider immediately
+    // repeats the same failed initialization and doubles the wait.
+    if (required) throw err;
   }
 }
 

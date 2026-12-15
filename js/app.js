@@ -3311,7 +3311,7 @@ window.IronLog = {
 
   async openAuthModal(initialTab = 'signin') {
     if (!cloud.supportsCloudAuth()) return;
-    if (navigator.onLine) void connectSync();
+    if (navigator.onLine && cloud.hasSavedAuthSession()) void connectSync();
     if (await cloud.hasPendingRecovery()) {
       IronLog.showPasswordResetForm();
       return;
@@ -3391,7 +3391,7 @@ window.IronLog = {
     button.textContent = signingUp ? 'Creating account…' : 'Signing in…';
     try {
       await pendingSignOut;
-      await connectSync();
+      await connectSync({ required: true });
       const result = signingUp ? await cloud.signUpWithEmail(email, password) : await cloud.signInWithEmail(email, password);
       if (result.session) {
         closeModal();
@@ -3519,7 +3519,7 @@ window.IronLog = {
     IronLog.clearAuthError();
     try {
       await pendingSignOut;
-      await connectSync();
+      await connectSync({ required: true });
       await cloud.signInWithGoogle();
       closeModal();
     } catch (err) {
