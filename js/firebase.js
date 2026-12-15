@@ -4,15 +4,46 @@ import { firebaseBackupStore } from './firebase-backup.js';
 const FIREBASE_SDK = './vendor/firebase-13.5.1/';
 let firebaseClient = null;
 let firebaseLoading = null;
+let firebaseSettings = null;
 let firebaseRecovery = null;
 const GOOGLE_REQUEST = 'il.firebase.google-request';
+
+// Only the Firebase Web configuration is public. Fetch it from this project's
+// Hosting sites on demand, never from an account link or a user-supplied URL.
+export async function loadFirebaseSettings() {
+  if (FIREBASE_WEB.projectId === 'demo-ironlog') {
+    if (!['localhost', '127.0.0.1'].includes(window.location.hostname)) {
+      throw new Error('Local emulator configuration cannot be used on the hosted app.');
+    }
+    return FIREBASE_WEB;
+  }
+  if (firebaseSettings) return firebaseSettings;
+  for (const domain of [FIREBASE_WEB.authDomain, FIREBASE_WEB.projectId + '.web.app']) {
+    let response;
+    try {
+      response = await fetch('https://' + domain + '/web-config.json', {
+        credentials: 'omit', redirect: 'error', signal: AbortSignal.timeout?.(4500)
+      });
+    } catch { continue; }
+    if (!response.ok) continue;
+    const settings = await response.json();
+    if (settings.projectId !== FIREBASE_WEB.projectId || settings.appId !== FIREBASE_WEB.appId ||
+        settings.authDomain !== FIREBASE_WEB.authDomain || !/^AIza[\w-]{35}$/.test(settings.apiKey)) {
+      throw new Error('Unexpected Firebase web configuration');
+    }
+    firebaseSettings = Object.freeze({ ...FIREBASE_WEB, apiKey: settings.apiKey });
+    return firebaseSettings;
+  }
+  throw new Error('Unable to load the Firebase web configuration');
+}
 
 // The published site is on a different domain from Firebase Hosting. A top-level
 // redirect avoids popup blocking and third-party iframe storage restrictions.
 async function startGoogleRedirect() {
+  const settings = await loadFirebaseSettings();
   const redirect = new URL('./', window.location.href).href;
   const nonce = crypto.randomUUID();
-  const result = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=' + FIREBASE_WEB.apiKey, {
+  const result = await fetch('https://identitytoolkit.googleapis.com/v1/accounts:createAuthUri?key=' + settings.apiKey, {
     method: 'POST', headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ providerId: 'google.com', continueUri: redirect,
       customParameter: { prompt: 'select_account', nonce } }),
@@ -77,20 +108,19 @@ export function firebaseErrorMessage(error) {
 }
 
 function firebaseSessionKey() {
-  return 'firebase:authUser:' + FIREBASE_WEB.apiKey + ':[DEFAULT]';
+  const apiKey = firebaseSettings?.apiKey || FIREBASE_WEB.apiKey;
+  return apiKey ? 'firebase:authUser:' + apiKey + ':[DEFAULT]' : null;
 }
 
 async function openFirebase() {
   const emulator = FIREBASE_WEB.projectId === 'demo-ironlog';
-  if (emulator && !['localhost', '127.0.0.1'].includes(window.location.hostname)) {
-    throw new Error('Local emulator configuration cannot be used on the hosted app.');
-  }
-  const [appSDK, authSDK, dbSDK] = await Promise.all([
+  const [settings, appSDK, authSDK, dbSDK] = await Promise.all([
+    loadFirebaseSettings(),
     import(FIREBASE_SDK + 'firebase-app.js'),
     import(FIREBASE_SDK + 'firebase-auth.js'),
     import(FIREBASE_SDK + 'firebase-firestore-lite.js')
   ]);
-  const app = appSDK.initializeApp(FIREBASE_WEB);
+  const app = appSDK.initializeApp(settings);
   const auth = authSDK.initializeAuth(app, {
     persistence: authSDK.browserLocalPersistence,
     ...(emulator ? { popupRedirectResolver: authSDK.browserPopupRedirectResolver } : {})
@@ -136,7 +166,13 @@ export const cloud = {
   getClient: () => firebaseClient,
   supportsCloudAuth: () => typeof window !== 'undefined' && ['http:', 'https:'].includes(window.location.protocol),
   hasSavedAuthSession() {
-    try { return Boolean(localStorage.getItem(firebaseSessionKey())); } catch { return false; }
+    try {
+      const key = firebaseSessionKey();
+      if (key) return Boolean(localStorage.getItem(key));
+      // Before loading the config, use key names only as a hint. Firebase
+      // restores and verifies the session for this specific project.
+      return Object.keys(localStorage).some(k => /^firebase:authUser:[\w-]+:\[DEFAULT\]$/.test(k));
+    } catch { return false; }
   },
   async ensureClient() {
     if (firebaseClient) return firebaseClient;
@@ -174,7 +210,7 @@ export const cloud = {
     sessionStorage.removeItem(GOOGLE_REQUEST);
     const client = firebaseClient || (firebaseLoading ? await firebaseLoading : null);
     if (client) await client.authSDK.signOut(client.auth);
-    else localStorage.removeItem(firebaseSessionKey());
+    else if (firebaseSessionKey()) localStorage.removeItem(firebaseSessionKey());
     firebaseRecovery = null;
   },
   async resetPasswordForEmail(email) {

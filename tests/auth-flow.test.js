@@ -83,6 +83,47 @@ test('the standalone URL never starts a cloud session', () => {
   window.location = new URL('file:///standalone.html');
   assert.equal(cloud.supportsCloudAuth(), false);
 });
+test('no Google browser key is committed to the web modules', () => {
+  const { readFileSync, readdirSync } = require('node:fs');
+  const path = require('node:path');
+  const dir = path.join(__dirname, '../js');
+  for (const file of readdirSync(dir).filter(file => file.endsWith('.js'))) {
+    const source = readFileSync(path.join(dir, file), 'utf8');
+    assert.equal(/AIza[\w-]{35}/.test(source), false, file + ' contains a Google API key');
+  }
+});
+test('saved sessions can be detected before fetching public settings, without reading credentials', () => {
+  global.localStorage = { 'il': '{}', 'firebase:unrelated': 'anything' };
+  try {
+    assert.equal(cloud.hasSavedAuthSession(), false);
+    Object.defineProperty(localStorage, 'firebase:authUser:test-key:[DEFAULT]', {
+      enumerable: true, get() { throw Error('Credential contents must be read only by Firebase'); }
+    });
+    assert.equal(cloud.hasSavedAuthSession(), true);
+  } finally { delete global.localStorage; }
+});
+test('web configuration rejects wrong projects and invalid keys, retries outages and drops unexpected fields', async t => {
+  const { FIREBASE_WEB } = await import('../js/firebase-config.js');
+  const { loadFirebaseSettings } = await import('../js/firebase.js?config-test');
+  const good = { ...FIREBASE_WEB, apiKey: 'AIza' + 'x'.repeat(35) };
+  const fetchMock = t.mock.method(globalThis, 'fetch', async () => new Response(null, { status: 503 }));
+  await assert.rejects(loadFirebaseSettings(), /Unable to load/);
+  for (const field of ['projectId', 'appId', 'authDomain', 'apiKey']) {
+    fetchMock.mock.mockImplementation(async () => Response.json({ ...good, [field]: 'wrong' }));
+    await assert.rejects(loadFirebaseSettings(), /Unexpected/);
+  }
+  const hosts = [];
+  fetchMock.mock.mockImplementation(async (url, options) => {
+    assert.equal(options.credentials, 'omit');
+    assert.equal(options.redirect, 'error');
+    hosts.push(new URL(url).hostname);
+    if (hosts.length === 1) throw Error('Offline');
+    return Response.json({ ...good, databaseURL: 'https://example.invalid/' });
+  });
+  assert.deepEqual(await loadFirebaseSettings(), good);
+  assert.deepEqual(await loadFirebaseSettings(), good);
+  assert.deepEqual(hosts, [good.authDomain, good.projectId + '.web.app']);
+});
 test('Google returns require same-tab state and nonce, scrub fragments and use Firebase verification once', async () => {
   const key = 'il.firebase.google-request';
   const request = { nonce: 'fixture', state: 'one-use', audience: 'test-client', expires: Date.now() + 30000 };

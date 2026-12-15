@@ -115,7 +115,13 @@ The suite checks syntax, auth redirects, sync and backup behavior, training calc
 
 The optional `node tests/browser-smoke.cjs` suite runs with Playwright installed separately. Set `IRONLOG_PLAYWRIGHT_MODULE` to the installed Playwright module path if needed and `IRONLOG_CHROME_PATH` to use an existing Chrome installation. You can select `firefox` or `webkit` with `IRONLOG_BROWSER_ENGINE` after installing that Playwright browser. The suite starts its own loopback server and uses simulated Firebase accounts.
 
-Firebase uses the free Spark project `ironlog-app-178a8` and its default Firestore database in Mumbai. Email/password and Google are enabled. The GitHub Pages domain must stay authorized, with the exact Google callback `https://salmandev2607.github.io/ironlog-app/`. The public web settings in `js/firebase-config.js` contain no administrative credential. The app requests the Firebase modules in `js/vendor/` only when cloud features are used.
+Firebase uses the free Spark project `ironlog-app-178a8` and its default Firestore database in Mumbai. Email/password and Google are enabled. The GitHub Pages domain must stay authorized, with the exact Google callback `https://salmandev2607.github.io/ironlog-app/`. The app requests Firebase modules and public web settings only for cloud features. The offline download omits the Firebase client entirely.
+
+### Public web configuration
+
+GitHub Pages serves the app. Firebase Hosting serves only `/web-config.json` and redirects its home page to IronLog. Use the signed-in Firebase CLI on your PATH and run `firebase deploy --only hosting --project ironlog-app-178a8` if the web key changes. The predeploy script verifies the app ID and writes four public fields to the ignored `.firebase/ironlog-config/` directory. Keep the browser key out of source control. The settings are visible to browsers by design. Never put a private key, OAuth client secret or service account in these settings.
+
+Restrict the browser key to Identity Toolkit, Token Service, and Cloud Firestore. Allow HTTPS referrers from `salmandev2607.github.io`, `ironlog-app-178a8.firebaseapp.com` and `ironlog-app-178a8.web.app` only. The Firebase action handler needs its own origin for password recovery. Use local emulators for development. Referrer restrictions help limit unwanted use. Firebase Auth and the owner checks in `firestore.rules` protect training data.
 
 Run the optional Firebase integration tests with the Firebase CLI, Java, Playwright, firebase and @firebase/rules-unit-testing installed separately. Start `firebase emulators:start --project demo-ironlog --only auth,firestore` and run `node tests/firebase-rules.cjs` and `node tests/firebase-browser.cjs`. The latter accepts the same browser settings as the smoke suite. Both use disposable local test data. Use `firebase deploy --only firestore:rules,firestore:indexes --project ironlog-app-178a8` to apply reviewed policy changes.
 

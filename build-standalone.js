@@ -26,8 +26,8 @@ const stateJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'state.js'
 const timerJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'timer.js'), 'utf8'));
 const iconsJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'icons.js'), 'utf8'));
 const chatbotJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'chatbot.js'), 'utf8'));
-const cloudJs = ['firebase-config', 'firebase-backup', 'firebase']
-  .map(name => stripModules(fs.readFileSync(path.join(rootDir, 'js', name + '.js'), 'utf8'))).join('\n');
+// The standalone edition has no backend, even when opened over HTTP.
+const cloudJs = 'const cloud = { supportsCloudAuth: () => false, getClient: () => null };';
 const syncJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'sync.js'), 'utf8'));
 const appJs = stripModules(fs.readFileSync(path.join(rootDir, 'js', 'app.js'), 'utf8'));
 
@@ -83,7 +83,7 @@ ${timerJs}
 // --- icons.js ---
 ${iconsJs}
 
-// --- Firebase cloud services (hosted app only) ---
+// --- Offline edition ---
 ${cloudJs}
 
 // --- sync.js ---
@@ -102,5 +102,8 @@ ${appJs}
 const script = standaloneHtml.match(/<script>\s*([\s\S]*?)<\/script>/)[1];
 new vm.Script(script, { filename: 'standalone.html' });
 const bundled = standaloneHtml.replaceAll('./icons/icon.svg', iconDataUri).replaceAll('./assets/barbell-hero.jpg', heroDataUri);
+if (/AIza[\w-]{35}|-----BEGIN (?:RSA |EC )?PRIVATE KEY-----/.test(bundled)) {
+  throw new Error('Refusing to bundle a Google API key or private key');
+}
 fs.writeFileSync(path.join(rootDir, 'standalone.html'), bundled);
 console.log('Successfully generated standalone.html (size: ' + Math.round(Buffer.byteLength(bundled) / 1024) + ' KB)');
