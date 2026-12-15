@@ -1,8 +1,18 @@
 # IronLog maintenance report
 
-December 10–14, 2026
+December 10–15, 2026
 
 The production site is [IronLog on GitHub Pages](https://salmandev2607.github.io/ironlog-app/). The repository is [SalmanDev2607/ironlog-app](https://github.com/SalmanDev2607/ironlog-app). The configured personal SSH key authenticated as `SalmanDev2607`.
+
+## December 15 QA and repairs
+
+- Reproduced 12 issues in fresh guest sessions on GitHub Pages and in the local baseline. The corrected build passed the same 12 checks in Chrome, Firefox and WebKit.
+- Restoring a backup keeps unfinished exercise changes, combines same-day measurements and avoids reopening a finished workout. Existing active sessions take precedence. Switching plans keeps the active workout separate from the next schedule.
+- First-time lifters can restore skipped machines. Set entries survive tab changes and convert when the weight unit changes. Weight history now exposes older entries, and editing measurements in inches preserves the stored centimeter values.
+- Failed saves roll back settings, exercise edits, muscle priorities, timers and sync metadata. A cloud scheduling exception leaves a successful local write intact. The assistant uses the active exercise list, and planned progression uses the requested date.
+- On phones the assistant opens from the header, leaving workout controls clear. Preferences and numeric fields have more room. The sign-in error offers a network retry suggestion and a direct route into guest training.
+- The local suite passed 74 automated tests, 12 additional browser recovery checks, 14 isolated PostgreSQL checks and 60,480 plan combinations. The library audit covered 93 guides, 12 filter choices and public metadata for 104 videos. Automated accessibility checks covered 28 screen and viewport combinations.
+- The test network resolved the Supabase hostname to an address that closed the connection. Using public DNS in an isolated Chrome session reached Google sign-in. The check stopped before account selection. Email delivery, signed-in production sync and full video playback remain unverified.
 
 ## Workout personalization
 

@@ -311,7 +311,7 @@ export function getTrainingSchedule(state, date = new Date()) {
   const override = state.ov;
   if ((override?.d === getLocalDate(date) && Number.isInteger(override.i)) || !state.plan) return getScheduledWorkout(state, date);
   if (state.plan.source === 'own') return null;
-  const planDay = getPersonalizedWeek(state).find(session => session.day === date.getDay());
+  const planDay = getPersonalizedWeek(state, date).find(session => session.day === date.getDay());
   return planDay?.ids.length ? [planDay.name, planDay.ids, planDay] : null;
 }
 

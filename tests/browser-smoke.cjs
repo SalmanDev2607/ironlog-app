@@ -105,7 +105,7 @@ window.supabase = {
     assert.equal(await page.locator('#quickWeightInput').inputValue(), '');
     await page.locator('#workoutPlan').selectOption({ label: 'Legs B' });
     await page.getByRole('heading', { name: 'Legs B' }).waitFor();
-    const assistantButton = page.getByRole('button', { name: 'Open training assistant', exact: true });
+    const assistantButton = page.getByRole('button', { name: 'Training assistant', exact: true });
     const assistant = page.getByRole('region', { name: 'Training assistant' });
     const question = assistant.getByRole('textbox', { name: 'Ask about training' });
     await assistantButton.click();
@@ -130,6 +130,10 @@ window.supabase = {
     assert.ok(weightBox.width >= 42 && repsBox.width >= 42 && weightBox.x + weightBox.width < repsBox.x);
     await weight.fill('0');
     await reps.fill('8');
+    await page.getByRole('button', { name: 'Exercises', exact: true }).click();
+    await page.getByRole('button', { name: 'Today', exact: true }).click();
+    assert.equal(await weight.inputValue(), '0');
+    assert.equal(await reps.inputValue(), '8');
     await reps.press('Enter');
     await page.getByText('× 8 reps').first().waitFor();
     await page.getByRole('button', { name: 'Pause rest timer' }).click();
@@ -142,7 +146,7 @@ window.supabase = {
     await page.getByRole('button', { name: 'Resume rest timer' }).waitFor();
     await page.getByRole('button', { name: 'Finish Workout' }).click();
     await page.getByRole('button', { name: 'Progress', exact: true }).click();
-    await page.getByText(/Pull B.*|1 sets/).first().waitFor();
+    await page.locator('.history-item').filter({ hasText: 'Pull B' }).getByText(/\b1 set$/).waitFor();
     await page.getByRole('button', { name: 'Show back' }).click();
     await page.getByText('Back view', { exact: true }).waitFor();
     await page.getByRole('button', { name: 'Exercises', exact: true }).click();
@@ -177,7 +181,7 @@ window.supabase = {
     assert.match(await player.getAttribute('src'), /e1YSApl-QcM/);
     assert.match(await exerciseGuide.getByRole('link', { name: 'Watch on YouTube for Underhand chin-up' })
       .getAttribute('href'), /e1YSApl-QcM$/);
-    assert.ok((await player.boundingBox()).height >= 200);
+    assert.ok(await player.evaluate(element => element.offsetHeight) >= 200);
     assert.equal(await page.evaluate(() => document.documentElement.scrollWidth), 360);
     await exerciseGuide.getByRole('button', { name: 'Got it' }).click();
     assert.equal(await page.locator('iframe.exercise-video-player').count(), 0);
@@ -223,27 +227,33 @@ window.supabase = {
     const stoppedResponse = new Promise(resolve => { releaseStoppedResponse = resolve; });
     let cloudMode = 'unavailable';
     const cloudPayloads = [];
-    await ctx.route('https://api.openai.com/v1/chat/completions', async route => {
-      const headers = {
-        'Access-Control-Allow-Origin': '*',
-        'Access-Control-Allow-Headers': 'authorization, content-type',
-        'Access-Control-Allow-Methods': 'POST, OPTIONS'
-      };
-      if (route.request().method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
-      cloudPayloads.push(route.request().postDataJSON());
+    await page.exposeFunction('mockCoachRequest', async payload => {
+      cloudPayloads.push(payload);
       if (cloudMode === 'unavailable') {
         await cloudResponse;
-        return route.fulfill({ status: 503, headers, json: { error: { message: 'Provider unavailable in test' } } });
+        return { status: 503, body: JSON.stringify({ error: { message: 'Provider unavailable in test' } }) };
       }
-      const hold = cloudMode === 'hold';
-      if (hold) await stoppedResponse;
+      if (cloudMode === 'hold') await stoppedResponse;
       const parts = ['**Cloud coach**', '\n\n1. A practical next step.'];
       const body = parts.map(content => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`).join('') + 'data: [DONE]\n\n';
-      try {
-        await route.fulfill({ status: 200, headers, contentType: 'text/event-stream', body });
-      } catch (error) {
-        if (!hold) throw error;
-      }
+      return { status: 200, body };
+    });
+    await page.evaluate(() => {
+      const originalFetch = window.fetch;
+      window.coachRequests = 0;
+      window.fetch = async (url, options) => {
+        if (new URL(url, location.href).hostname !== 'api.openai.com') return originalFetch(url, options);
+        if (url !== 'https://api.openai.com/v1/chat/completions' || options.method !== 'POST' ||
+            options.headers.Authorization !== 'Bearer mock-provider-key') {
+          throw new Error('Unexpected provider request');
+        }
+        window.coachRequests++;
+        const aborted = new Promise((resolve, reject) => {
+          options.signal.addEventListener('abort', () => reject(options.signal.reason), { once: true });
+        });
+        const reply = await Promise.race([window.mockCoachRequest(JSON.parse(options.body)), aborted]);
+        return new Response(reply.body, { status: reply.status, headers: { 'Content-Type': 'text/event-stream' } });
+      };
     });
     await assistant.getByRole('button', { name: 'Assistant settings' }).click();
     await exerciseGuide.getByLabel('AI provider').selectOption('openai');
@@ -278,10 +288,8 @@ window.supabase = {
 
     cloudMode = 'hold';
     await question.fill('How does cloud backup work?');
-    await Promise.all([
-      page.waitForRequest(req => req.url() === 'https://api.openai.com/v1/chat/completions' && req.method() === 'POST'),
-      question.press('Enter')
-    ]);
+    await question.press('Enter');
+    await page.waitForFunction(() => window.coachRequests === 3);
     await busy.waitFor();
     await assistant.getByRole('button', { name: 'Stop reply' }).click();
     await assistant.getByRole('log').getByText('Reply stopped.', { exact: true }).waitFor();
@@ -531,7 +539,21 @@ window.supabase = {
     const auth = await desktop.newPage();
     const authErrors = [];
     auth.on('pageerror', err => authErrors.push(err.message));
-    await auth.goto(app + '#error=access_denied&error_description=User+denied+access');
+    await auth.goto(app);
+    await auth.getByRole('button', { name: 'Sign in', exact: true }).click();
+    await auth.evaluate(() => {
+      const fetchOriginal = window.fetch;
+      window.fetch = (url, options) => {
+        if (String(url).endsWith('/auth/v1/settings')) return Promise.reject(new TypeError('Failed to fetch'));
+        return fetchOriginal(url, options);
+      };
+    });
+    await auth.getByRole('button', { name: 'Continue with Google' }).click();
+    await auth.getByRole('alert').filter({ hasText: 'Try another network' }).waitFor();
+    await auth.getByRole('button', { name: 'Continue on this device' }).click();
+    await auth.getByRole('heading', { name: 'How do you want to train?' }).waitFor();
+    await auth.evaluate(() => sessionStorage.clear());
+    await auth.goto(app + 'index.html#error=access_denied&error_description=User+denied+access');
     await auth.getByRole('alert').filter({ hasText: 'Sign-in was declined' }).waitFor();
     assert.equal(new URL(auth.url()).hash, '');
 
@@ -634,6 +656,12 @@ window.supabase = {
     assert.equal(await intro.getByRole('listitem').count(), 3);
     await intro.getByLabel('Weight shown on your machines').selectOption('lbs');
     await intro.getByRole('button', { name: 'Start first workout' }).click();
+    const skipMachine = firstGym.getByRole('button', { name: 'Skip', exact: true });
+    for (let count = 0; count < 3; count++) await skipMachine.first().click();
+    await firstGym.reload();
+    await firstGym.getByRole('button', { name: 'Restore skipped machines' }).click();
+    assert.equal(await skipMachine.count(), 3);
+    assert.equal(await firstGym.getByText('0 / 1 working set', { exact: true }).count(), 3);
     const firstLift = firstGym.locator('.today-exercises .c').filter({ has: firstGym.getByRole('heading', { name: 'Leg Extension Machine' }) });
     assert.equal(await firstGym.getByRole('button', { name: 'Training assistant', exact: true }).isVisible(), true);
     assert.equal(await firstGym.locator('#chat-fab').isVisible(), false);

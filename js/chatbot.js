@@ -7,6 +7,7 @@ import { getPlanExerciseOptions, getTrainingSchedule } from './planner.js';
 
 import { 
   getState, 
+  getWorkoutMods,
   getTodayDate, 
   compareWorkouts,
   getLocalAccount,
@@ -593,10 +594,10 @@ export function buildLiveUserContext(query = '') {
 
   const dayAfterTomorrowDate = dateWithOffset(now, 2);
   const getPlan = date => {
-    const plan = getTrainingSchedule(state, date);
+    const plan = getAssistantWorkout(state, date, now);
     const unassigned = state.plan?.source === 'own' && !(state.ov?.d === getTodayDate(date) && state.ov?.i === -1);
-    return [plan?.[0] || (unassigned ? 'No workout scheduled' : 'Rest Day'),
-      (plan?.[1] || []).map(id => state.customExercises[id]?.name || DEFAULT_EXERCISES[id]?.name || id)];
+    return [plan?.name || (unassigned ? 'No workout scheduled' : 'Rest Day'),
+      (plan?.ids || []).map(id => state.customExercises[id]?.name || DEFAULT_EXERCISES[id]?.name || id)];
   };
   const [todaySplitName, todayExercises] = getPlan(now);
   const [tomorrowSplitName, tomorrowExercises] = getPlan(dateWithOffset(now, 1));
@@ -919,11 +920,11 @@ function getAssistantWorkout(state, target = new Date(), today = target) {
     : getTrainingSchedule(state, sessionDate) || (active ? [active.n || 'Workout', []] : null);
   if (!workout) return null;
   const [name, planned, session] = workout;
-  const mods = state.x?.d === (active?.d || getTodayDate(sessionDate)) ? state.x : null;
+  const mods = getWorkoutMods(state, active, sessionDate);
   const logged = new Set(active?.sets.map(set => set.ex));
   const extra = !active?.exerciseIds && state.p?.g === 'f' && name === 'Legs A' ? ['ht'] : [];
-  const ids = [...new Set([...planned, ...extra, ...(mods?.add || []), ...logged])]
-    .filter(id => !mods?.rm.includes(id) || logged.has(id));
+  const ids = [...new Set([...planned, ...extra, ...mods.add, ...logged])]
+    .filter(id => !mods.rm.includes(id) || logged.has(id));
   return { name, ids, session, active };
 }
 
@@ -931,7 +932,7 @@ function formatAssistantTarget(state, session, id, exercise, measurements = getL
   const target = session?.targets?.[id];
   if (target) {
     const reps = target.min === target.max ? target.min : `${target.min}–${target.max}`;
-    return `${target.sets} sets of ${reps} · ${target.rest}s rest`;
+    return `${target.sets} ${target.sets === 1 ? 'set' : 'sets'} of ${reps} · ${target.rest}s rest`;
   }
   return state.p && exercise ? `${getTargetSets(exercise.primary, state, measurements)} sets of ${state.p.g === 'f' ? '8–15' : '6–12'}` : '';
 }

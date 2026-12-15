@@ -5,6 +5,19 @@ const planner = import('../js/planner.js');
 const stateModule = import('../js/state.js');
 const exercises = import('../js/exercises.js');
 
+test('scheduled progression uses the requested date and excludes later workouts', async () => {
+  const { DEFAULT_PLAN, getTrainingSchedule } = await planner;
+  const state = {
+    plan: { ...DEFAULT_PLAN, favorites: ['bp'] },
+    p: { o: 'gain', l: 'i', pri: [] },
+    s: ['2020-01-05', '2020-01-08'].map((date, index) => ({
+      d: date, sets: Array(2).fill({ ex: 'bp', w: 40, r: index ? 11 : 8 })
+    }))
+  };
+  const monday = getTrainingSchedule(state, new Date(2020, 0, 6, 12));
+  assert.deepEqual(monday[2].targets.bp.next, { step: 'reps', reps: 9 });
+});
+
 test('goal and experience affect the working sets and optional activity', async () => {
   const { DEFAULT_PLAN, getPersonalizedWeek } = await planner;
   const planFor = (goal, level) => getPersonalizedWeek({ plan: DEFAULT_PLAN, p: { o: goal, l: level, pri: [] } })[0];

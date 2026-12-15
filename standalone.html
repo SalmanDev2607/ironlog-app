@@ -1138,6 +1138,8 @@ body[data-view="welcome"] { padding-block-end: 24px; }
 .starter-exercises li { padding-block: 7px; }
 .starter-exercises li span { display: block; color: var(--mu); font-size: 13px; }
 .starter-load-tip { margin: 7px 0; }
+.starter-restore { display: grid; gap: 8px; margin-top: 10px; }
+.starter-restore button { min-height: 44px; }
 .starter-next button { min-height: 40px; }
 .today-starter .input-stepper > button,
 body:has(.today-starter) .chat-fab { display: none; }
@@ -1152,6 +1154,7 @@ body:has(.today-starter) .chat-fab { display: none; }
 .auth-card .link-btn { background: none; color: var(--tx); padding: 10px 0; text-decoration: underline; }
 .auth-card .link-btn:hover { color: var(--ac); }
 .form-error { padding: 9px 12px; border-radius: var(--radius-sm); background: var(--rd-bg); color: var(--rd); }
+#authGuest { margin-bottom: 12px; }
 .auth-card input[aria-invalid="true"], #fp_email[aria-invalid="true"] { border-color: var(--rd); }
 
 .workout-hero {
@@ -1362,6 +1365,12 @@ body:has(.rest-timer-bar) .toast-notice { bottom: calc(150px + env(safe-area-ins
   nav#nv { bottom: 10px; border: 1px solid var(--bd); border-radius: var(--radius); overflow: hidden; }
 }
 
+@media (max-width: 620px) {
+  .chat-fab { display: none; }
+  body[data-view="settings"] .gr:has(select),
+  #personalPlanForm > .gr { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 420px) {
   .app-header { gap: 6px; }
   .app-brand { gap: 7px; }
@@ -1369,8 +1378,6 @@ body:has(.rest-timer-bar) .toast-notice { bottom: calc(150px + env(safe-area-ins
   .app-actions { gap: 4px; }
   .app-actions .sync-pill { max-width: 94px; font-size: 12px; padding-inline: 7px; }
   .app-actions .icon-btn { width: 36px; height: 36px; }
-  .app-actions > button[aria-label="Training assistant"] { display: none; }
-  body:has(.today-starter) .app-actions > button[aria-label="Training assistant"] { display: inline-flex; }
   .workout-hero-row { flex-wrap: wrap; }
   .workout-active { padding: 12px 14px; }
   .workout-active h2 { font-size: 24px; }
@@ -1380,18 +1387,20 @@ body:has(.rest-timer-bar) .toast-notice { bottom: calc(150px + env(safe-area-ins
   .set-form label { font-size: 12px; letter-spacing: 0; text-transform: none; }
   .set-form > button { grid-column: 1 / -1; }
   .set-form > .warmup-button { grid-column: 1 / -1; justify-self: start; }
-  .set-form .input-stepper button { width: 32px; }
   .set-form .input-stepper input { padding-inline: 5px; }
   nav#nv button { font-size: 11px; }
   .routine-library li { flex-wrap: wrap; }
+  .today-active:not(.today-starter) .input-stepper { display: grid; grid-template-columns: 1fr 1fr; }
+  .today-active:not(.today-starter) .input-stepper input { grid-area: 1 / 1 / 2 / -1; width: 100%; }
+  .today-active:not(.today-starter) .input-stepper button { width: 100%; }
 }
 
 @media (max-width: 359px) {
-  #personalPlanForm > .gr { grid-template-columns: 1fr; }
+  .app-brand .app-logo { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  *, *::before, *::after { animation-duration: .01ms !important; transition: none !important; }
   .toast-notice { animation: none !important; }
 }
 
@@ -3478,7 +3487,7 @@ function getTrainingSchedule(state, date = new Date()) {
   const override = state.ov;
   if ((override?.d === getLocalDate(date) && Number.isInteger(override.i)) || !state.plan) return getScheduledWorkout(state, date);
   if (state.plan.source === 'own') return null;
-  const planDay = getPersonalizedWeek(state).find(session => session.day === date.getDay());
+  const planDay = getPersonalizedWeek(state, date).find(session => session.day === date.getDay());
   return planDay?.ids.length ? [planDay.name, planDay.ids, planDay] : null;
 }
 
@@ -3571,8 +3580,21 @@ function positiveNumber(value) {
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
 
+function cleanWorkoutMods(mods) {
+  if (!validDate(mods?.d)) return null;
+  return { d: mods.d, add: cleanExerciseIds(mods.add), rm: cleanExerciseIds(mods.rm), fo: cleanExerciseIds(mods.fo) };
+}
+
+function getWorkoutMods(state, active, date) {
+  const day = active?.d || getTodayDate(date);
+  const mods = active?.x || state.x;
+  if (!active?.starter && mods?.d === day) return mods;
+  return { d: day, add: [], rm: [], fo: [] };
+}
+
 function cleanWorkout(workout) {
-  if (!isRecord(workout) || !positiveNumber(workout.start) || !Array.isArray(workout.sets)) return null;
+  if (!isRecord(workout) || !positiveNumber(workout.start) || !Number.isFinite(new Date(workout.start).getTime()) ||
+      !Array.isArray(workout.sets)) return null;
   const sets = workout.sets.flatMap(set => {
     const ex = set?.ex || set?.id;
     if (typeof ex !== 'string' || !Number.isFinite(set.w) || set.w < 0 ||
@@ -3627,7 +3649,7 @@ function normalizeState(raw) {
           const value = entry.v[name] ?? (name === 'bicep' ? entry.v.arm : undefined);
           return positiveNumber(value) ? [[name, value]] : [];
         }));
-        if (Object.keys(values).length) entries.set(entry.d, { d: entry.d, v: values });
+        if (Object.keys(values).length) entries.set(entry.d, { d: entry.d, v: { ...entries.get(entry.d)?.v, ...values } });
       }
     }
     state[key] = [...entries.values()].sort((a, b) => a.d.localeCompare(b.d));
@@ -3645,16 +3667,17 @@ function normalizeState(raw) {
     state.s = [...sessions.values()].sort(compareWorkouts);
   }
   state.a = cleanWorkout(raw.a);
+  if (state.a) {
+    if (!validDate(state.a.d)) state.a.d = getTodayDate(new Date(state.a.start));
+    if (state.a.x) state.a.x = cleanWorkoutMods(state.a.x);
+  }
   if (isRecord(raw.pr) && isRecord(raw.pr.e) && positiveNumber(raw.pr.wt)) state.pr = raw.pr;
   if (isRecord(raw.c) && isRecord(raw.c.pred) && isRecord(raw.c.act) && positiveNumber(raw.c.wp) && positiveNumber(raw.c.wa)) state.c = raw.c;
   if (validDate(raw.ov?.d)) {
     if (Number.isInteger(raw.ov.i)) state.ov = { d: raw.ov.d, i: raw.ov.i };
     if (isRoutineId(raw.ov.r)) state.ov = { d: raw.ov.d, r: raw.ov.r };
   }
-  if (validDate(raw.x?.d)) {
-    state.x = { d: raw.x.d };
-    for (const key of ['rm', 'add', 'fo']) state.x[key] = cleanExerciseIds(raw.x[key]) || [];
-  }
+  state.x = cleanWorkoutMods(raw.x);
   if (raw.wu === 'lbs') state.wu = 'lbs';
   if (raw.u === 'in') state.u = 'in';
   if (['light', 'dark', 'system'].includes(raw.theme)) state.theme = raw.theme;
@@ -3850,10 +3873,10 @@ function sameStateValue(left, right) {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
-function stampLocalChanges() {
+function stampLocalChanges(clocks) {
   const now = Date.now();
   const stamp = key => {
-    AppState._sync[key] = Math.max(now, (AppState._sync[key] || 0) + 1);
+    clocks[key] = Math.max(now, (clocks[key] || 0) + 1);
   };
   for (const key of SYNC_FIELDS) {
     if (!sameStateValue(AppState[key], savedState[key])) stamp(key);
@@ -3870,7 +3893,7 @@ function stampLocalChanges() {
         for (const field of MEASUREMENT_KEYS) {
           const fieldClock = `${clock}:${field}`;
           if (before?.v[field] !== after.v[field]) stamp(fieldClock);
-          else if (after.v[field] !== undefined) AppState._sync[fieldClock] ??= AppState._sync[clock] || 1;
+          else if (after.v[field] !== undefined) clocks[fieldClock] ??= clocks[clock] || 1;
         }
       }
       stamp(clock);
@@ -3888,14 +3911,19 @@ function isCurrentStorage(key) {
 
 function saveState({ fromCloud = false, deviceOnly = false } = {}) {
   storageError = null;
+  let notify = false;
   try {
     const syncable = !fromCloud && !deviceOnly;
-    if (syncable) stampLocalChanges();
+    let candidate = AppState;
+    if (syncable) {
+      candidate = { ...AppState, _sync: { ...AppState._sync } };
+      stampLocalChanges(candidate._sync);
+    }
     const key = stateStorageKey(localAccount);
     const onDisk = localStorage.getItem(key);
     if (onDisk !== lastStoredJson && onDisk !== null) {
       const other = normalizeState(JSON.parse(onDisk));
-      const merged = mergeTrainingStates(AppState, other);
+      const merged = mergeTrainingStates(candidate, other);
       for (const field of DEVICE_FIELDS) {
         if (sameStateValue(AppState[field], savedState[field])) merged[field] = other[field];
         else if (!sameStateValue(other[field], savedState[field]) && !sameStateValue(AppState[field], other[field])) {
@@ -3903,19 +3931,27 @@ function saveState({ fromCloud = false, deviceOnly = false } = {}) {
           return false;
         }
       }
-      Object.assign(AppState, merged);
+      candidate = merged;
     }
-    const next = JSON.stringify(AppState);
+    const next = JSON.stringify(candidate);
     if (next !== onDisk) localStorage.setItem(key, next);
+    if (candidate !== AppState) Object.assign(AppState, candidate);
     lastStoredJson = next;
     savedState = structuredClone(AppState);
-    if (syncable && next !== onDisk) onSaveListener?.();
-    return true;
+    notify = syncable && next !== onDisk;
   } catch (err) {
     console.error('Failed to save IronLog data:', err);
     storageError = 'This device could not save your changes. Free up storage or download a backup.';
     return false;
   }
+  if (notify && onSaveListener) {
+    try {
+      onSaveListener();
+    } catch (error) {
+      console.warn('IronLog saved locally but could not schedule sync.', error);
+    }
+  }
+  return true;
 }
 
 function replaceSyncedState(state) {
@@ -4061,7 +4097,13 @@ function importStateJson(jsonString) {
     const previous = AppState;
     const imported = normalizeState(parsed);
     AppState = mergeTrainingStates(AppState, imported);
-    if (!AppState.a) AppState.a = imported.a;
+    const active = imported.a;
+    if (!AppState.a && active && !AppState.s.some(session => workoutKey(session) === workoutKey(active))) {
+      const start = new Date(active.start);
+      active.exerciseIds ??= getTrainingSchedule(imported, start)?.[1] || [];
+      active.x = getWorkoutMods(imported, active, start);
+      AppState.a = active;
+    }
     if (!saveState()) {
       AppState = previous;
       throw new Error('The backup could not be saved on this device.');
@@ -4453,7 +4495,7 @@ function getAuthRedirectUrl() {
 function authErrorMessage(error) {
   if (error?.name === 'AuthRetryableFetchError' || error?.name === 'TimeoutError' ||
       /fetch|network|timeout|timed out/i.test(error?.message || '')) {
-    return 'Cloud sign-in is temporarily unavailable. You can keep training on this device.';
+    return 'IronLog couldn’t reach sign-in. Try another network, such as mobile data instead of Wi-Fi, and try again. You can still train on this device.';
   }
   return error?.message || 'Sign-in could not be completed. Please try again.';
 }
@@ -5407,10 +5449,10 @@ function buildLiveUserContext(query = '') {
 
   const dayAfterTomorrowDate = dateWithOffset(now, 2);
   const getPlan = date => {
-    const plan = getTrainingSchedule(state, date);
+    const plan = getAssistantWorkout(state, date, now);
     const unassigned = state.plan?.source === 'own' && !(state.ov?.d === getTodayDate(date) && state.ov?.i === -1);
-    return [plan?.[0] || (unassigned ? 'No workout scheduled' : 'Rest Day'),
-      (plan?.[1] || []).map(id => state.customExercises[id]?.name || DEFAULT_EXERCISES[id]?.name || id)];
+    return [plan?.name || (unassigned ? 'No workout scheduled' : 'Rest Day'),
+      (plan?.ids || []).map(id => state.customExercises[id]?.name || DEFAULT_EXERCISES[id]?.name || id)];
   };
   const [todaySplitName, todayExercises] = getPlan(now);
   const [tomorrowSplitName, tomorrowExercises] = getPlan(dateWithOffset(now, 1));
@@ -5733,11 +5775,11 @@ function getAssistantWorkout(state, target = new Date(), today = target) {
     : getTrainingSchedule(state, sessionDate) || (active ? [active.n || 'Workout', []] : null);
   if (!workout) return null;
   const [name, planned, session] = workout;
-  const mods = state.x?.d === (active?.d || getTodayDate(sessionDate)) ? state.x : null;
+  const mods = getWorkoutMods(state, active, sessionDate);
   const logged = new Set(active?.sets.map(set => set.ex));
   const extra = !active?.exerciseIds && state.p?.g === 'f' && name === 'Legs A' ? ['ht'] : [];
-  const ids = [...new Set([...planned, ...extra, ...(mods?.add || []), ...logged])]
-    .filter(id => !mods?.rm.includes(id) || logged.has(id));
+  const ids = [...new Set([...planned, ...extra, ...mods.add, ...logged])]
+    .filter(id => !mods.rm.includes(id) || logged.has(id));
   return { name, ids, session, active };
 }
 
@@ -5745,7 +5787,7 @@ function formatAssistantTarget(state, session, id, exercise, measurements = getL
   const target = session?.targets?.[id];
   if (target) {
     const reps = target.min === target.max ? target.min : `${target.min}–${target.max}`;
-    return `${target.sets} sets of ${reps} · ${target.rest}s rest`;
+    return `${target.sets} ${target.sets === 1 ? 'set' : 'sets'} of ${reps} · ${target.rest}s rest`;
   }
   return state.p && exercise ? `${getTargetSets(exercise.primary, state, measurements)} sets of ${state.p.g === 'f' ? '8–15' : '6–12'}` : '';
 }
@@ -6776,7 +6818,7 @@ const tabs = ['today', 'weight', 'body', 'progress', 'exercises', 'settings'];
 const initialTab = new URLSearchParams(window.location.search).get('tab');
 let currentTab = tabs.includes(initialTab) ? initialTab : 'today';
 let modalReturnFocus;
-let lastRenderedWorkout;
+let setDraft;
 let bodyView = 'f'; // 'f' for front, 'b' for back
 let bodyPointerX = 0;
 let exerciseSearchQuery = '';
@@ -6802,6 +6844,7 @@ async function initApp() {
     const nextOwner = getLocalAccount();
     if (nextOwner !== localOwner) {
       localOwner = nextOwner;
+      setDraft = null;
       stopRestTimer();
       refreshChatForAccount();
       restoreWorkoutRest();
@@ -6853,17 +6896,21 @@ function updateRestDisplay(remaining) {
 
 function finishRestCountdown() {
   saveRestCountdown();
-  document.querySelector('.rest-timer-bar')?.remove();
+  if (!isRestTimerRunning()) document.querySelector('.rest-timer-bar')?.remove();
 }
 
 function saveRestCountdown() {
   const active = getState().a;
   if (!active) return;
+  const previous = active.rest;
   const snapshot = getRestTimerSnapshot();
   if (snapshot) active.rest = snapshot;
   else if (active.rest) delete active.rest;
   else return;
-  saveLocalChanges({ deviceOnly: true });
+  if (!saveLocalChanges({ deviceOnly: true })) {
+    active.rest = previous;
+    resumeSavedRestTimer(previous, updateRestDisplay, finishRestCountdown);
+  }
 }
 
 function restoreWorkoutRest() {
@@ -6970,14 +7017,19 @@ function getTodayWorkout() {
 /**
  * Daily exercise modifications list
  */
-function getDailyMods(write = false) {
+function getDailyMods() {
   const state = getState();
-  const todayStr = getTodayDate(new Date(state.a?.start || Date.now()));
-  if (state.a?.starter) return { d: todayStr, rm: [], add: [], fo: [] };
-  if (state.x?.d === todayStr) return state.x;
-  const mods = { d: todayStr, rm: [], add: [], fo: [] };
-  if (write) state.x = mods;
-  return mods;
+  return getWorkoutMods(state, state.a, new Date(state.a?.start || Date.now()));
+}
+
+function saveWorkoutMods(mods) {
+  const state = getState();
+  const owner = state.a || state;
+  const previous = owner.x;
+  owner.x = mods;
+  if (saveLocalChanges({ deviceOnly: true })) return true;
+  owner.x = previous;
+  return false;
 }
 
 function getWorkoutExerciseIds(workout) {
@@ -7182,6 +7234,11 @@ function weightInputValue(kg, unit) {
   return +(unit === 'lbs' ? kg * 2.20462 : kg).toFixed(2);
 }
 
+function lengthInputValue(cm, unit) {
+  if (cm == null) return '';
+  return unit === 'in' ? (cm / 2.54).toFixed(2) : cm;
+}
+
 /**
  * VIEW: Authentication Landing (Initial Website Open)
  */
@@ -7189,6 +7246,7 @@ function renderAuthFields() {
   const signingUp = IronLog.currentAuthTab === 'signup';
   return `
     <p id="auth_error" class="form-error" role="alert" hidden></p>
+    ${!getState().p && !getLocalAccount() ? '<button type="button" id="authGuest" class="g w" hidden onclick="IronLog.enterAsGuest()">Continue on this device</button>' : ''}
     <button type="button" id="googleButton" class="btn-google" onclick="IronLog.handleGoogleSignIn()">
       ${ICONS.google}<span>Continue with Google</span>
     </button>
@@ -7213,6 +7271,7 @@ function renderAuthFields() {
 function showFormError(box, message, field) {
   box.textContent = message;
   box.hidden = false;
+  if (box.id === 'auth_error' && $('authGuest')) $('authGuest').hidden = Boolean(field);
   if (field) {
     field.setAttribute('aria-invalid', 'true');
     field.focus();
@@ -7271,6 +7330,7 @@ const FIRST_GYM_EXERCISES = ['le', 'cmp', 'cr'];
 const FIRST_GYM_TARGETS = Object.fromEntries(FIRST_GYM_EXERCISES.map(id =>
   [id, { sets: 1, min: 8, max: 10, rest: 90, bodyweight: false }]));
 const FIRST_GYM_NAME = 'First gym workout';
+const FIRST_GYM_PLAN = { targets: FIRST_GYM_TARGETS, minutes: 15, activity: 0 };
 
 function renderPlanPreferences(plan) {
   return `
@@ -7431,12 +7491,18 @@ function renderTodayView() {
     const recentSets = getLatestExerciseSets(exerciseIds, state.s);
     const measurements = getLatestMeasurements(state);
     const customRoutine = state.a ? Boolean(state.a.routineId) : Boolean(getScheduledRoutineId(state));
-    if (firstGym) html += `<div class="workout-first-set">
-      <strong>Do one set per machine.</strong> One rep is one complete movement. One set is a group of reps.
-      Open <strong>Guide</strong> to see how each machine is used, or tap <strong>Skip</strong> if it’s unavailable.
-      A rest timer starts when you log a set.
-    </div>`;
-    else if (state.a && !state.a.sets.length && exerciseIds.length) html += `
+    if (firstGym) {
+      const skipped = FIRST_GYM_EXERCISES.filter(id => !exerciseIds.includes(id));
+      html += `<div class="workout-first-set">
+        ${exerciseIds.length ? `<strong>Do one set per machine.</strong> One rep is one complete movement. One set is a group of reps.
+          Open <strong>Guide</strong> to see how each machine is used, or tap <strong>Skip</strong> if it’s unavailable.
+          A rest timer starts when you log a set.` : '<strong>All machines skipped.</strong> Restore them to try again, or tap Finish Workout to end this session.'}
+        ${skipped.length ? `<div class="starter-restore">
+          <span>Skipped: ${skipped.map(id => allEx[id].name).join(', ')}</span>
+          <button class="g" onclick="IronLog.restoreStarterMachines()">Restore skipped machines</button>
+        </div>` : ''}
+      </div>`;
+    } else if (state.a && !state.a.sets.length && exerciseIds.length) html += `
       <p class="workout-first-set">Enter the weight and reps you completed, then tap <strong>Log set</strong>.</p>`;
 
     const readyExercises = [];
@@ -7512,7 +7578,7 @@ function renderTodayView() {
           </div>
 
           <div class="mu-sm" style="margin-bottom:8px">
-            <b>${state.a ? `${workingSets.length} / ` : ''}${targetSetsCount} working sets</b> · <b>${repRange} reps</b>
+            <b>${state.a ? `${workingSets.length} / ` : ''}${targetSetsCount} working ${targetSetsCount === 1 ? 'set' : 'sets'}</b> · <b>${repRange} reps</b>
             ${target ? ` · ${target.rest}s rest` : ''}
             ${recoveryByMuscle.get(ex.primary).status === 'red' ? '<span class="t t-yl">Recently trained</span>' : ''}
           </div>
@@ -7540,7 +7606,7 @@ function renderTodayView() {
                   <label for="w_${id}">${ex.weightFactor === 0 || target?.bodyweight ? 'Added weight' : 'Weight'} (${unit})</label>
                   <div class="input-stepper">
                     <button type="button" onclick="IronLog.stepInput('w_${id}', -${stepVal})" aria-label="Decrease weight">−</button>
-                    <input id="w_${id}" type="number" inputmode="decimal" min="0" step="any" value="${suggestedDisplayVal}" ${lastSuggestedKg === null ? 'placeholder="Enter weight"' : ''} required>
+                    <input id="w_${id}" type="number" inputmode="decimal" min="0" step="any" value="${suggestedDisplayVal}" required>
                     <button type="button" onclick="IronLog.stepInput('w_${id}', ${stepVal})" aria-label="Increase weight">+</button>
                   </div>
                 </div>
@@ -7631,6 +7697,19 @@ function renderTodayView() {
 /**
  * VIEW: Weight Tracking & SVG Chart
  */
+function renderWeightRows(weights, unit) {
+  return weights.map(entry => `
+    <tr>
+      <td>${entry.d}</td>
+      <td><b>${formatWeight(entry.w, unit)} ${unit}</b></td>
+      <td>
+        <button class="g sm" onclick="IronLog.fillWeightForDate('${entry.d}', true)" aria-label="Edit weight for ${entry.d}">Edit</button>
+        <button class="g sm" style="color:var(--rd);padding:2px 8px" onclick="IronLog.deleteWeightEntry('${entry.d}')" aria-label="Delete weight for ${entry.d}">Delete</button>
+      </td>
+    </tr>
+  `).join('');
+}
+
 function renderWeightView() {
   const state = getState();
   const unit = state.wu;
@@ -7722,27 +7801,17 @@ function renderWeightView() {
       <div class="c">
         <div class="r sb">
           <h3>Weight History</h3>
-          <span class="mu-sm">${weights.length} entries</span>
+          <span class="mu-sm">${weights.length} ${weights.length === 1 ? 'entry' : 'entries'}</span>
         </div>
         <table>
-          <tr>
+          <thead><tr>
             <th>Date</th>
             <th>Weight (${unit})</th>
             <th>Action</th>
-          </tr>
-          ${weights.slice(-10).reverse().map((entry, idx) => `
-            <tr>
-              <td>${entry.d}</td>
-              <td><b>${formatWeight(entry.w, unit)} ${unit}</b></td>
-              <td>
-                <button class="g sm" onclick="IronLog.fillWeightForDate('${entry.d}', true)" aria-label="Edit weight for ${entry.d}">Edit</button>
-                <button class="g sm" style="color:var(--rd);padding:2px 8px" onclick="IronLog.deleteWeightEntry('${entry.d}')">
-                  Delete
-                </button>
-              </td>
-            </tr>
-          `).join('')}
+          </tr></thead>
+          <tbody id="weightRows">${renderWeightRows(weights.slice(-10).reverse(), unit)}</tbody>
         </table>
+        ${weights.length > 10 ? '<button class="g w" onclick="IronLog.showMoreWeights(this)">Show more weights</button>' : ''}
       </div>
     `;
   }
@@ -7793,7 +7862,7 @@ function renderBodyView() {
           <div>
             <label for="bm_${k}">${k} (${unit})</label>
             <input id="bm_${k}" type="number" step="any" min="0.01" inputmode="decimal"
-                   value="${current[k] ? formatLength(current[k], unit) : ''}"
+                   value="${lengthInputValue(current[k], unit)}"
                    placeholder="${latest[k] ? 'Last ' + formatLength(latest[k], unit) : 'Optional'}">
           </div>
         `).join('')}
@@ -8071,7 +8140,7 @@ function renderWorkoutHistoryResults(sessions, exerciseList) {
       <button class="history-item" data-workout-key="${escapeMarkup(workoutKey(session))}" onclick="IronLog.showWorkoutDetails(this.dataset.workoutKey)">
         <span class="r sb">
           <b>${session.d} · ${escapeMarkup(session.n)}</b>
-          <span class="mu-sm">${duration == null ? '' : duration + ' min · '}${session.sets.length} sets</span>
+          <span class="mu-sm">${duration == null ? '' : duration + ' min · '}${session.sets.length} ${session.sets.length === 1 ? 'set' : 'sets'}</span>
         </span>
         <span class="mu-sm">${[...new Set(session.sets.map(set => set.ex))].slice(0, 5)
           .map(id => escapeMarkup(exerciseList[id]?.name || id)).join(' · ')}</span>
@@ -8581,16 +8650,25 @@ function renderApp() {
 
   const renderer = viewRenderers[currentTab] || renderTodayView;
   document.body.dataset.view = currentTab;
-  const workoutStart = state.a?.start;
-  const drafts = currentTab === 'today' && workoutStart && workoutStart === lastRenderedWorkout
-    ? [...appContainer.querySelectorAll('.set-form input')].filter(input => input.value !== input.defaultValue)
-    : [];
-  appContainer.innerHTML = renderer() + renderRestTimerBar();
-  for (const draft of drafts) {
-    const input = $(draft.id);
-    if (input) input.value = draft.value;
+  const session = state.a && workoutKey(state.a);
+  if (!session || session !== setDraft?.session) {
+    setDraft = session ? { session, unit: state.wu, fields: [] } : null;
+  } else if (appContainer.querySelector('.today-active')) {
+    setDraft.fields = [...appContainer.querySelectorAll('.set-form input')]
+      .filter(input => input.value !== input.defaultValue)
+      .map(input => ({ id: input.id, value: input.value }));
   }
-  lastRenderedWorkout = currentTab === 'today' ? workoutStart : undefined;
+  appContainer.innerHTML = renderer() + renderRestTimerBar();
+  if (currentTab === 'today' && setDraft) {
+    for (const field of setDraft.fields) {
+      const input = $(field.id);
+      if (!input) continue;
+      const convert = field.id.startsWith('w_') && setDraft.unit !== state.wu;
+      const kg = convert ? parseWeightInput(field.value, setDraft.unit, true) : null;
+      input.value = kg === null ? field.value : weightInputValue(kg, state.wu);
+    }
+    setDraft.unit = state.wu;
+  }
 }
 
 /**
@@ -8611,8 +8689,12 @@ function saveTrainingPlan(plan, profile, routineSchedule = getState().routineSch
   const state = getState();
   const settingUp = !state.p;
   const previous = { p: state.p, plan: state.plan, routineSchedule: state.routineSchedule,
-    ov: state.ov, x: state.x, pr: state.pr };
-  if (!state.a && (!state.plan || state.plan.source !== plan.source || plan.source !== 'own')) {
+    a: state.a, ov: state.ov, x: state.x, pr: state.pr };
+  if (state.plan?.source !== 'own' || plan.source !== 'own' || routineSchedule !== state.routineSchedule) {
+    if (state.a) {
+      const workout = getTodayWorkout();
+      state.a = { ...state.a, exerciseIds: state.a.exerciseIds || getWorkoutExerciseIds(workout), x: getDailyMods() };
+    }
     Object.assign(state, { ov: null, x: null });
   }
   Object.assign(state, { plan, p: profile, routineSchedule });
@@ -8690,12 +8772,8 @@ window.IronLog = {
   },
 
   toggleTheme() {
-    const state = getState();
     const nextTheme = document.documentElement.dataset.theme === 'dark' ? 'light' : 'dark';
-    state.theme = nextTheme;
-    saveState();
-    applyTheme();
-    renderApp();
+    IronLog.updateSetting('theme', nextTheme);
   },
 
   updateSetting(key, val) {
@@ -8705,8 +8783,9 @@ window.IronLog = {
       renderApp();
       return;
     }
+    const previous = state[key];
     state[key] = val;
-    saveState();
+    if (!saveLocalChanges()) state[key] = previous;
     if (key === 'theme') applyTheme();
     renderApp();
   },
@@ -8723,7 +8802,7 @@ window.IronLog = {
     if (date) $('measurementDate').value = date;
     for (const [key, value] of Object.entries(values)) {
       const input = $('bm_' + key);
-      if (input) input.value = value === null ? '' : (unit === 'in' ? value / 2.54 : value).toFixed(2);
+      if (input) input.value = lengthInputValue(value, unit);
     }
   },
 
@@ -8997,8 +9076,7 @@ window.IronLog = {
   },
 
   beginFirstGymWorkout(unit) {
-    const prescription = { targets: FIRST_GYM_TARGETS, minutes: 15, activity: 0 };
-    startLocalWorkout([FIRST_GYM_NAME, FIRST_GYM_EXERCISES, prescription], { starter: true, unit });
+    startLocalWorkout([FIRST_GYM_NAME, FIRST_GYM_EXERCISES, FIRST_GYM_PLAN], { starter: true, unit });
   },
 
   showNextStarterExercise(id) {
@@ -9235,6 +9313,17 @@ window.IronLog = {
     document.querySelector(`[aria-label="${offset < 0 ? 'Previous month' : 'Next month'}"]`)?.focus();
   },
 
+  showMoreWeights(button) {
+    const state = getState();
+    const table = $('weightRows');
+    const shown = table.rows.length;
+    const remaining = state.w.length - shown;
+    const older = state.w.slice(Math.max(0, remaining - 10), remaining).reverse();
+    table.insertAdjacentHTML('beforeend', renderWeightRows(older, state.wu));
+    if (remaining <= 10) button.remove();
+    table.rows[shown]?.querySelector('button').focus();
+  },
+
   showMoreWorkouts() {
     historyLimit += 8;
     const previous = document.querySelectorAll('.history-item').length;
@@ -9399,8 +9488,24 @@ window.IronLog = {
   saveWorkoutNotes(value) {
     const active = getState().a;
     if (!active) return;
+    const previous = active.notes;
     active.notes = value.trim().slice(0, 1000);
-    saveLocalChanges({ deviceOnly: true });
+    if (!saveLocalChanges({ deviceOnly: true })) active.notes = previous;
+  },
+
+  restoreStarterMachines() {
+    const state = getState();
+    const active = state.a;
+    if (!active?.starter) return;
+    const restored = FIRST_GYM_EXERCISES.find(id => !active.exerciseIds.includes(id));
+    if (!restored) return;
+    state.a = { ...active, exerciseIds: [...FIRST_GYM_EXERCISES], planDay: FIRST_GYM_PLAN };
+    if (!saveLocalChanges({ deviceOnly: true })) {
+      state.a = active;
+      return;
+    }
+    renderApp();
+    $('lift-title-' + restored)?.focus();
   },
 
   skipExercise(id) {
@@ -9418,17 +9523,15 @@ window.IronLog = {
       showToast('Machine skipped.');
       return;
     }
-    const mods = getDailyMods(true);
-    if (!mods.rm.includes(id)) mods.rm.push(id);
-    if (!saveLocalChanges({ deviceOnly: true })) return;
+    const mods = getDailyMods();
+    if (mods.rm.includes(id) || !saveWorkoutMods({ ...mods, rm: [...mods.rm, id] })) return;
     renderApp();
     showToast('Exercise skipped for today.');
   },
 
   forceExercise(id) {
-    const mods = getDailyMods(true);
-    if (!mods.fo.includes(id)) mods.fo.push(id);
-    if (!saveLocalChanges({ deviceOnly: true })) return;
+    const mods = getDailyMods();
+    if (mods.fo.includes(id) || !saveWorkoutMods({ ...mods, fo: [...mods.fo, id] })) return;
     renderApp();
   },
 
@@ -9475,14 +9578,8 @@ window.IronLog = {
 
   addExerciseToToday(id) {
     if (!id || !getTodayWorkout() || !Object.hasOwn(getAllExercises(), id)) return;
-    const state = getState();
-    const previous = state.x;
-    const mods = getDailyMods(true);
-    state.x = { ...mods, add: [...new Set([...mods.add, id])], rm: mods.rm.filter(x => x !== id) };
-    if (!saveLocalChanges({ deviceOnly: true })) {
-      state.x = previous;
-      return;
-    }
+    const mods = getDailyMods();
+    if (!saveWorkoutMods({ ...mods, add: [...new Set([...mods.add, id])], rm: mods.rm.filter(item => item !== id) })) return;
     closeModal();
     renderApp();
     ($('lift-title-' + id) || $('workoutAddExercise'))?.focus();
@@ -9588,8 +9685,9 @@ window.IronLog = {
   },
 
   toggleRestPause() {
-    const isPaused = togglePauseRestTimer();
+    togglePauseRestTimer();
     saveRestCountdown();
+    const isPaused = isRestTimerPaused();
     const btn = $('restPauseBtn');
     if (btn) {
       btn.innerHTML = isPaused ? ICONS.play : ICONS.pause;
@@ -9608,7 +9706,7 @@ window.IronLog = {
     const entry = state.m.find(item => item.d === date);
     for (const key of MEASUREMENT_KEYS) {
       const value = entry?.v[key];
-      $('bm_' + key).value = value ? formatLength(value, state.u) : '';
+      $('bm_' + key).value = lengthInputValue(value, state.u);
     }
   },
 
@@ -9655,17 +9753,17 @@ window.IronLog = {
 
   toggleMusclePriority(muscle) {
     const state = getState();
-    const pri = state.p.pri || (state.p.pri = []);
-    const idx = pri.indexOf(muscle);
-    if (idx < 0) {
-      pri.push(muscle);
-      showToast(`${muscle} marked as a priority.`);
-    } else {
-      pri.splice(idx, 1);
-      showToast(`${muscle} removed from priority.`);
-    }
+    const previous = { p: state.p, pr: state.pr };
+    const priorities = state.p.pri || [];
+    const removing = priorities.includes(muscle);
+    const pri = removing ? priorities.filter(item => item !== muscle) : [...priorities, muscle];
+    state.p = { ...state.p, pri };
     updateProjection();
-    saveState();
+    if (!saveLocalChanges()) {
+      Object.assign(state, previous);
+      return;
+    }
+    showToast(removing ? `${muscle} removed from priority.` : `${muscle} marked as a priority.`);
     renderApp();
   },
 
@@ -9967,6 +10065,7 @@ window.IronLog = {
   },
 
   enterAsGuest() {
+    closeModal();
     sessionStorage.setItem('il_guest_pass', 'true');
     renderApp();
     $('onboardingTitle')?.focus();
@@ -9988,6 +10087,7 @@ window.IronLog = {
 
   clearAuthError() {
     if ($('auth_error')) $('auth_error').hidden = true;
+    if ($('authGuest')) $('authGuest').hidden = true;
     $('auth_email')?.removeAttribute('aria-invalid');
     $('auth_password')?.removeAttribute('aria-invalid');
   },

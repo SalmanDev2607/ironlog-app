@@ -1,7 +1,7 @@
 // IronLog State Management & Persistence
 
 import { MEASUREMENT_KEYS, MUSCLE_GROUPS, MUSCLE_TO_MEASUREMENT, getMuscleScore, getLocalDate, getLatestMeasurements } from './exercises.js';
-import { normalizePlan, cleanPlanTargets } from './planner.js';
+import { normalizePlan, cleanPlanTargets, getTrainingSchedule } from './planner.js';
 import { isExerciseVideoId } from './exercise-videos.js';
 
 const STORAGE_KEY = 'il';
@@ -58,8 +58,21 @@ function positiveNumber(value) {
   return typeof value === 'number' && Number.isFinite(value) && value > 0;
 }
 
+function cleanWorkoutMods(mods) {
+  if (!validDate(mods?.d)) return null;
+  return { d: mods.d, add: cleanExerciseIds(mods.add), rm: cleanExerciseIds(mods.rm), fo: cleanExerciseIds(mods.fo) };
+}
+
+export function getWorkoutMods(state, active, date) {
+  const day = active?.d || getTodayDate(date);
+  const mods = active?.x || state.x;
+  if (!active?.starter && mods?.d === day) return mods;
+  return { d: day, add: [], rm: [], fo: [] };
+}
+
 function cleanWorkout(workout) {
-  if (!isRecord(workout) || !positiveNumber(workout.start) || !Array.isArray(workout.sets)) return null;
+  if (!isRecord(workout) || !positiveNumber(workout.start) || !Number.isFinite(new Date(workout.start).getTime()) ||
+      !Array.isArray(workout.sets)) return null;
   const sets = workout.sets.flatMap(set => {
     const ex = set?.ex || set?.id;
     if (typeof ex !== 'string' || !Number.isFinite(set.w) || set.w < 0 ||
@@ -114,7 +127,7 @@ export function normalizeState(raw) {
           const value = entry.v[name] ?? (name === 'bicep' ? entry.v.arm : undefined);
           return positiveNumber(value) ? [[name, value]] : [];
         }));
-        if (Object.keys(values).length) entries.set(entry.d, { d: entry.d, v: values });
+        if (Object.keys(values).length) entries.set(entry.d, { d: entry.d, v: { ...entries.get(entry.d)?.v, ...values } });
       }
     }
     state[key] = [...entries.values()].sort((a, b) => a.d.localeCompare(b.d));
@@ -132,16 +145,17 @@ export function normalizeState(raw) {
     state.s = [...sessions.values()].sort(compareWorkouts);
   }
   state.a = cleanWorkout(raw.a);
+  if (state.a) {
+    if (!validDate(state.a.d)) state.a.d = getTodayDate(new Date(state.a.start));
+    if (state.a.x) state.a.x = cleanWorkoutMods(state.a.x);
+  }
   if (isRecord(raw.pr) && isRecord(raw.pr.e) && positiveNumber(raw.pr.wt)) state.pr = raw.pr;
   if (isRecord(raw.c) && isRecord(raw.c.pred) && isRecord(raw.c.act) && positiveNumber(raw.c.wp) && positiveNumber(raw.c.wa)) state.c = raw.c;
   if (validDate(raw.ov?.d)) {
     if (Number.isInteger(raw.ov.i)) state.ov = { d: raw.ov.d, i: raw.ov.i };
     if (isRoutineId(raw.ov.r)) state.ov = { d: raw.ov.d, r: raw.ov.r };
   }
-  if (validDate(raw.x?.d)) {
-    state.x = { d: raw.x.d };
-    for (const key of ['rm', 'add', 'fo']) state.x[key] = cleanExerciseIds(raw.x[key]) || [];
-  }
+  state.x = cleanWorkoutMods(raw.x);
   if (raw.wu === 'lbs') state.wu = 'lbs';
   if (raw.u === 'in') state.u = 'in';
   if (['light', 'dark', 'system'].includes(raw.theme)) state.theme = raw.theme;
@@ -337,10 +351,10 @@ function sameStateValue(left, right) {
   return JSON.stringify(left) === JSON.stringify(right);
 }
 
-function stampLocalChanges() {
+function stampLocalChanges(clocks) {
   const now = Date.now();
   const stamp = key => {
-    AppState._sync[key] = Math.max(now, (AppState._sync[key] || 0) + 1);
+    clocks[key] = Math.max(now, (clocks[key] || 0) + 1);
   };
   for (const key of SYNC_FIELDS) {
     if (!sameStateValue(AppState[key], savedState[key])) stamp(key);
@@ -357,7 +371,7 @@ function stampLocalChanges() {
         for (const field of MEASUREMENT_KEYS) {
           const fieldClock = `${clock}:${field}`;
           if (before?.v[field] !== after.v[field]) stamp(fieldClock);
-          else if (after.v[field] !== undefined) AppState._sync[fieldClock] ??= AppState._sync[clock] || 1;
+          else if (after.v[field] !== undefined) clocks[fieldClock] ??= clocks[clock] || 1;
         }
       }
       stamp(clock);
@@ -375,14 +389,19 @@ export function isCurrentStorage(key) {
 
 export function saveState({ fromCloud = false, deviceOnly = false } = {}) {
   storageError = null;
+  let notify = false;
   try {
     const syncable = !fromCloud && !deviceOnly;
-    if (syncable) stampLocalChanges();
+    let candidate = AppState;
+    if (syncable) {
+      candidate = { ...AppState, _sync: { ...AppState._sync } };
+      stampLocalChanges(candidate._sync);
+    }
     const key = stateStorageKey(localAccount);
     const onDisk = localStorage.getItem(key);
     if (onDisk !== lastStoredJson && onDisk !== null) {
       const other = normalizeState(JSON.parse(onDisk));
-      const merged = mergeTrainingStates(AppState, other);
+      const merged = mergeTrainingStates(candidate, other);
       for (const field of DEVICE_FIELDS) {
         if (sameStateValue(AppState[field], savedState[field])) merged[field] = other[field];
         else if (!sameStateValue(other[field], savedState[field]) && !sameStateValue(AppState[field], other[field])) {
@@ -390,19 +409,27 @@ export function saveState({ fromCloud = false, deviceOnly = false } = {}) {
           return false;
         }
       }
-      Object.assign(AppState, merged);
+      candidate = merged;
     }
-    const next = JSON.stringify(AppState);
+    const next = JSON.stringify(candidate);
     if (next !== onDisk) localStorage.setItem(key, next);
+    if (candidate !== AppState) Object.assign(AppState, candidate);
     lastStoredJson = next;
     savedState = structuredClone(AppState);
-    if (syncable && next !== onDisk) onSaveListener?.();
-    return true;
+    notify = syncable && next !== onDisk;
   } catch (err) {
     console.error('Failed to save IronLog data:', err);
     storageError = 'This device could not save your changes. Free up storage or download a backup.';
     return false;
   }
+  if (notify && onSaveListener) {
+    try {
+      onSaveListener();
+    } catch (error) {
+      console.warn('IronLog saved locally but could not schedule sync.', error);
+    }
+  }
+  return true;
 }
 
 export function replaceSyncedState(state) {
@@ -548,7 +575,13 @@ export function importStateJson(jsonString) {
     const previous = AppState;
     const imported = normalizeState(parsed);
     AppState = mergeTrainingStates(AppState, imported);
-    if (!AppState.a) AppState.a = imported.a;
+    const active = imported.a;
+    if (!AppState.a && active && !AppState.s.some(session => workoutKey(session) === workoutKey(active))) {
+      const start = new Date(active.start);
+      active.exerciseIds ??= getTrainingSchedule(imported, start)?.[1] || [];
+      active.x = getWorkoutMods(imported, active, start);
+      AppState.a = active;
+    }
     if (!saveState()) {
       AppState = previous;
       throw new Error('The backup could not be saved on this device.');

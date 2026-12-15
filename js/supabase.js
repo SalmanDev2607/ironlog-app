@@ -142,7 +142,7 @@ function getAuthRedirectUrl() {
 export function authErrorMessage(error) {
   if (error?.name === 'AuthRetryableFetchError' || error?.name === 'TimeoutError' ||
       /fetch|network|timeout|timed out/i.test(error?.message || '')) {
-    return 'Cloud sign-in is temporarily unavailable. You can keep training on this device.';
+    return 'IronLog couldn’t reach sign-in. Try another network, such as mobile data instead of Wi-Fi, and try again. You can still train on this device.';
   }
   return error?.message || 'Sign-in could not be completed. Please try again.';
 }

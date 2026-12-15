@@ -107,6 +107,53 @@ test('invalid backup arrays do not overwrite the existing log', async () => {
   assert.equal(getState().w[0].w, 72);
 });
 
+test('import preserves unfinished exercise edits while keeping the receiving day separate', async () => {
+  const { getState, importStateJson, loadState } = await stateModule;
+  const date = '2026-12-12';
+  const mods = { d: date, add: ['bp'], rm: ['lt'], fo: ['cr'] };
+  const original = { d: date, add: ['le'], rm: [], fo: [] };
+  getState().x = original;
+  const workout = { key: 'workout_active', start: 900, d: date, n: 'Pull', exerciseIds: ['lt', 'cr'], sets: [] };
+  const backup = JSON.stringify({ a: workout, s: [], x: mods, m: [
+    { d: date, v: { chest: 92 } }, { d: date, v: { waist: 80 } }
+  ] });
+  assert.equal(importStateJson(backup).success, true);
+  const state = loadState();
+  assert.deepEqual(state.a.x, mods);
+  assert.deepEqual(state.x, original);
+  assert.deepEqual(state.m, [{ d: date, v: { chest: 92, waist: 80 } }]);
+  state.a = { ...workout, key: 'another_workout' };
+  assert.equal(importStateJson(backup).success, true);
+  assert.equal(getState().a.key, 'another_workout');
+  getState().a = null;
+  getState().s = [{ ...workout, sets: [{ ex: 'bp', r: 8, w: 20 }] }];
+  assert.equal(importStateJson(backup).success, true);
+  assert.equal(loadState().a, null);
+  assert.equal(getState().s.length, 1);
+});
+
+test('failed storage writes leave sync clocks and pending cross-tab merges untouched', async context => {
+  const { getState, saveState } = await stateModule;
+  context.mock.method(console, 'error', () => {});
+  const state = getState();
+  assert.equal(saveState(), true);
+  disk.set('il', JSON.stringify({ ...state, w: [{ d: '2026-12-15', w: 75 }] }));
+  state.wu = 'lbs';
+  const write = global.localStorage.setItem;
+  global.localStorage.setItem = () => { throw new Error('Simulated quota failure'); };
+  try {
+    assert.equal(saveState(), false);
+    assert.deepEqual(state._sync, {});
+    assert.deepEqual(state.w, []);
+  } finally {
+    global.localStorage.setItem = write;
+  }
+  state.wu = 'kg';
+  assert.equal(saveState(), true);
+  assert.deepEqual(state.w, [{ d: '2026-12-15', w: 75 }]);
+  assert.equal(state._sync.wu, undefined);
+});
+
 test('deleting a routine survives sync with an older device', async () => {
   const { getState, normalizeState, saveState } = await stateModule;
   const { mergeStates } = await syncModule;
@@ -217,6 +264,21 @@ test('paused and running rest timers can be reconstructed without starting a new
     assert.deepEqual(getRestTimerSnapshot(), { deadline });
   } finally {
     stopRestTimer();
+  }
+});
+
+test('a sync scheduling exception cannot roll back a successful write', async context => {
+  const { getState, getStorageError, loadState, saveState, setOnSaveListener } = await stateModule;
+  const warning = context.mock.method(console, 'warn', () => {});
+  setOnSaveListener(() => { throw new Error('Sync unavailable'); });
+  try {
+    getState().wu = 'lbs';
+    assert.equal(saveState(), true);
+    assert.equal(warning.mock.callCount(), 1);
+    assert.equal(getStorageError(), null);
+    assert.equal(loadState().wu, 'lbs');
+  } finally {
+    setOnSaveListener(null);
   }
 });
 

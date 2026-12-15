@@ -1119,6 +1119,8 @@ body[data-view="welcome"] { padding-block-end: 24px; }
 .starter-exercises li { padding-block: 7px; }
 .starter-exercises li span { display: block; color: var(--mu); font-size: 13px; }
 .starter-load-tip { margin: 7px 0; }
+.starter-restore { display: grid; gap: 8px; margin-top: 10px; }
+.starter-restore button { min-height: 44px; }
 .starter-next button { min-height: 40px; }
 .today-starter .input-stepper > button,
 body:has(.today-starter) .chat-fab { display: none; }
@@ -1133,6 +1135,7 @@ body:has(.today-starter) .chat-fab { display: none; }
 .auth-card .link-btn { background: none; color: var(--tx); padding: 10px 0; text-decoration: underline; }
 .auth-card .link-btn:hover { color: var(--ac); }
 .form-error { padding: 9px 12px; border-radius: var(--radius-sm); background: var(--rd-bg); color: var(--rd); }
+#authGuest { margin-bottom: 12px; }
 .auth-card input[aria-invalid="true"], #fp_email[aria-invalid="true"] { border-color: var(--rd); }
 
 .workout-hero {
@@ -1343,6 +1346,12 @@ body:has(.rest-timer-bar) .toast-notice { bottom: calc(150px + env(safe-area-ins
   nav#nv { bottom: 10px; border: 1px solid var(--bd); border-radius: var(--radius); overflow: hidden; }
 }
 
+@media (max-width: 620px) {
+  .chat-fab { display: none; }
+  body[data-view="settings"] .gr:has(select),
+  #personalPlanForm > .gr { grid-template-columns: 1fr; }
+}
+
 @media (max-width: 420px) {
   .app-header { gap: 6px; }
   .app-brand { gap: 7px; }
@@ -1350,8 +1359,6 @@ body:has(.rest-timer-bar) .toast-notice { bottom: calc(150px + env(safe-area-ins
   .app-actions { gap: 4px; }
   .app-actions .sync-pill { max-width: 94px; font-size: 12px; padding-inline: 7px; }
   .app-actions .icon-btn { width: 36px; height: 36px; }
-  .app-actions > button[aria-label="Training assistant"] { display: none; }
-  body:has(.today-starter) .app-actions > button[aria-label="Training assistant"] { display: inline-flex; }
   .workout-hero-row { flex-wrap: wrap; }
   .workout-active { padding: 12px 14px; }
   .workout-active h2 { font-size: 24px; }
@@ -1361,18 +1368,20 @@ body:has(.rest-timer-bar) .toast-notice { bottom: calc(150px + env(safe-area-ins
   .set-form label { font-size: 12px; letter-spacing: 0; text-transform: none; }
   .set-form > button { grid-column: 1 / -1; }
   .set-form > .warmup-button { grid-column: 1 / -1; justify-self: start; }
-  .set-form .input-stepper button { width: 32px; }
   .set-form .input-stepper input { padding-inline: 5px; }
   nav#nv button { font-size: 11px; }
   .routine-library li { flex-wrap: wrap; }
+  .today-active:not(.today-starter) .input-stepper { display: grid; grid-template-columns: 1fr 1fr; }
+  .today-active:not(.today-starter) .input-stepper input { grid-area: 1 / 1 / 2 / -1; width: 100%; }
+  .today-active:not(.today-starter) .input-stepper button { width: 100%; }
 }
 
 @media (max-width: 359px) {
-  #personalPlanForm > .gr { grid-template-columns: 1fr; }
+  .app-brand .app-logo { display: none; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; }
+  *, *::before, *::after { animation-duration: .01ms !important; transition: none !important; }
   .toast-notice { animation: none !important; }
 }
 

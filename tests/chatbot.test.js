@@ -314,6 +314,31 @@ async function runTests() {
     }
   });
 
+  await testAsync('local answers and cloud context follow active edits and isolate starter workouts', async () => {
+    const { getState, getTodayDate, loadState } = await import('../js/state.js');
+    const state = getState();
+    const date = getTodayDate();
+    state.ov = { d: date, i: 0 };
+    state.x = { d: date, add: ['bp'], rm: ['le'], fo: [] };
+    state.a = { d: date, start: Date.now(), n: 'First gym workout', exerciseIds: ['le', 'cmp'], starter: true, sets: [] };
+    try {
+      const prompt = 'What is my workout today?';
+      const today = () => chatbot.buildLiveUserContext(prompt).split('\n').find(line => line.includes("Today's Movements"));
+      for (const answer of [today(), (await chatbot.askChatbot(prompt)).response]) {
+        assert.match(answer, /Leg Extension Machine/);
+        assert.doesNotMatch(answer, /Barbell Bench Press/);
+      }
+      state.a.starter = false;
+      state.a.x = { d: date, add: ['cr'], rm: ['cmp'], fo: [] };
+      for (const answer of [today(), (await chatbot.askChatbot(prompt)).response]) {
+        assert.match(answer, /Seated Cable Row/);
+        assert.doesNotMatch(answer, /Chest Press Machine|Barbell Bench Press/);
+      }
+    } finally {
+      loadState();
+    }
+  });
+
   await testAsync('common app questions point to the right screens and actions', async () => {
     const answers = [
       ['Where do I find the videos?', /Play video/],
