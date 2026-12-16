@@ -23,6 +23,7 @@ const CACHE_VERSION = 5;
 const HISTORY_STORAGE_KEY = 'il_chatbot_history_v5';
 const AI_CONFIG_STORAGE_KEY = 'il_ai_config_v2';
 const GEMINI_MODEL = 'gemini-3.5-flash-lite';
+const OPENAI_MODEL = 'gpt-4o-mini';
 const EMBEDDING_MODELS = { gemini: 'gemini-embedding-001', openai: 'text-embedding-3-small' };
 const MAX_CACHE_ENTRIES = 150;
 const MAX_QUESTION_LENGTH = 500;
@@ -486,7 +487,8 @@ export async function generateEmbedding(text, apiKey, provider = 'gemini', signa
       return data.data?.[0]?.embedding || null;
     }
   } catch (err) {
-    console.warn('Embedding API error:', err.message);
+    // Provider errors can contain parts of the supplied credential.
+    console.warn('Embedding request failed.');
   }
 
   return null;
@@ -506,7 +508,7 @@ export async function searchCloudKnowledge(query, apiKey, provider = 'gemini', t
 
     return await client.searchKnowledge(queryEmbedding, EMBEDDING_MODELS[provider], topK);
   } catch (err) {
-    console.warn('Cloud search unavailable:', err.message);
+    console.warn('Cloud search unavailable.');
     return null;
   }
 }
@@ -681,14 +683,80 @@ export function setAiConfig(config) {
     localStorage.setItem(chatStorageKey(AI_CONFIG_STORAGE_KEY), JSON.stringify(updated));
     return updated;
   } catch (e) {
-    console.warn('Failed to save AI config:', e);
+    console.warn('Could not save assistant settings on this device.');
     return getAiConfig();
   }
 }
 
-/**
- * Call cloud LLM provider with RAG augmented prompt
- */
+// Only fixed, public messages may reach the UI, history or logs. API error
+// bodies sometimes echo a credential, organization ID or other private data.
+const AI_ERRORS = {
+  key: 'The API key was rejected. Check the key in Assistant settings.',
+  auth: 'Authentication failed. Check the API key and project access.',
+  access: 'Access denied. Check the key permissions and model access.',
+  model: 'Model unavailable. Check its name and your project’s model access.',
+  credits: 'API credits are exhausted. Check your API billing balance.',
+  budget: 'An API spending or usage limit was reached. Check your project and account limits.',
+  quota: 'API quota unavailable. Check your API credits and spending limits.',
+  rate: 'Too many requests. Wait a moment and try again.',
+  busy: 'The service is temporarily unavailable. Try again later.',
+  request: 'Request rejected. Check that the model supports chat completions.',
+  timeout: 'The request timed out. Try again.',
+  empty: 'The provider returned no usable text. Check your model or try again.',
+  network: 'Could not reach the provider. Check your connection and browser settings.',
+  unknown: 'The cloud request failed. Check Assistant settings and try again.'
+};
+
+function aiRequestError(status, error = {}) {
+  const code = error?.code;
+  let reason = 'unknown';
+  if (code === 'invalid_api_key' || error?.status === 'UNAUTHENTICATED') reason = 'key';
+  else if (code === 'credit_balance_exhausted') reason = 'credits';
+  else if (['organization_spend_limit_exceeded', 'project_spend_limit_exceeded',
+    'api_key_spend_limit_exceeded', 'organization_usage_limit_exceeded', 'billing_hard_limit_reached'].includes(code)) reason = 'budget';
+  else if (code === 'insufficient_quota' || error?.type === 'insufficient_quota') reason = 'quota';
+  else if (code === 'model_not_found' || status === 404) reason = 'model';
+  else if (status === 401) reason = 'auth';
+  else if (status === 403) reason = 'access';
+  else if (status === 429 || code === 'rate_limit_exceeded') reason = 'rate';
+  else if (status === 408 || status === 504) reason = 'timeout';
+  else if (status >= 500) reason = 'busy';
+  else if (status === 400 || status === 422) reason = 'request';
+  return Object.assign(new Error(AI_ERRORS[reason]), { reason, status });
+}
+
+function aiFailure(error) {
+  const reason = Object.hasOwn(AI_ERRORS, error?.reason) ? error.reason
+    : error?.name === 'TimeoutError' ? 'timeout'
+    : error instanceof TypeError ? 'network'
+    : error instanceof SyntaxError ? 'empty' : 'unknown';
+  return { reason, status: Number.isInteger(error?.status) && error.status >= 400 && error.status <= 599 ? error.status : null };
+}
+
+function aiFailureText(failure) {
+  const { reason, status } = aiFailure(failure);
+  return AI_ERRORS[reason] + (status ? ' (HTTP ' + status + ')' : '');
+}
+
+function emptyAiResponse() {
+  return Object.assign(new Error(AI_ERRORS.empty), { reason: 'empty' });
+}
+
+// Exercise the same streaming endpoint and model as chat. No training log,
+// search embeddings, chat history, or provider response is saved by this test.
+export async function testOpenAiConnection(config, signal) {
+  if (config.provider !== 'openai' || !config.apiKey?.trim()) {
+    return { ok: false, message: 'Enter an OpenAI API key first.' };
+  }
+  try {
+    await callCloudLlm({ systemPrompt: 'This is a connection test.', userPrompt: 'Reply with OK.' },
+      config, { signal, onDelta: () => {} });
+    return { ok: true, message: 'OpenAI replied successfully. This key and model work together.' };
+  } catch (err) {
+    return { ok: false, message: aiFailureText(err) };
+  }
+}
+
 export async function callCloudLlm(ragPrompt, config, { signal, onDelta } = {}) {
   const { provider, apiKey, model, customEndpoint } = config;
   if (!apiKey) {
@@ -722,22 +790,21 @@ export async function callCloudLlm(ragPrompt, config, { signal, onDelta } = {}) 
 
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
-      const msg = errData.error ? errData.error.message : `Gemini HTTP ${res.status}`;
-      throw new Error(msg);
+      throw aiRequestError(res.status, errData?.error);
     }
 
     if (streaming && res.headers.get('content-type')?.includes('text/event-stream')) {
       return readAssistantStream(res.body, getGeminiReply, onDelta);
     }
     const candidate = getGeminiReply(await res.json()).trim();
-    if (!candidate) throw new Error('No response text returned from Gemini API.');
+    if (!candidate) throw emptyAiResponse();
     return candidate;
   }
 
   // 2. OpenAI / Compatible endpoint
   if (provider === 'openai' || provider === 'custom') {
     const endpoint = provider === 'custom' ? validateAiEndpoint(customEndpoint) : 'https://api.openai.com/v1/chat/completions';
-    const targetModel = model || 'gpt-4o-mini';
+    const targetModel = model?.trim() || OPENAI_MODEL;
 
     const payload = {
       model: targetModel,
@@ -762,8 +829,7 @@ export async function callCloudLlm(ragPrompt, config, { signal, onDelta } = {}) 
 
     if (!res.ok) {
       const errData = await res.json().catch(() => ({}));
-      const msg = errData.error ? errData.error.message : `OpenAI HTTP ${res.status}`;
-      throw new Error(msg);
+      throw aiRequestError(res.status, errData?.error);
     }
 
     if (streaming && res.headers.get('content-type')?.includes('text/event-stream')) {
@@ -772,7 +838,7 @@ export async function callCloudLlm(ragPrompt, config, { signal, onDelta } = {}) 
     const data = await res.json();
     const content = data.choices?.[0]?.message?.content;
     const candidate = typeof content === 'string' ? content.trim() : '';
-    if (!candidate) throw new Error('No response text returned from OpenAI API.');
+    if (!candidate) throw emptyAiResponse();
     return candidate;
   }
 
@@ -789,7 +855,7 @@ function getGeminiReply(data) {
 }
 
 async function readAssistantStream(body, readDelta, onDelta) {
-  if (!body) throw new Error('The provider returned an empty stream.');
+  if (!body) throw emptyAiResponse();
   const reader = body.getReader();
   const decoder = new TextDecoder();
   let buffer = '';
@@ -812,7 +878,7 @@ async function readAssistantStream(body, readDelta, onDelta) {
           break;
         }
         const data = JSON.parse(payload);
-        if (data.error) throw new Error('The provider could not finish the response.');
+        if (data.error) throw aiRequestError(null, data.error);
         const delta = readDelta(data);
         if (typeof delta !== 'string' || !delta) continue;
         reply = (reply + delta).slice(0, MAX_CLOUD_REPLY);
@@ -829,7 +895,7 @@ async function readAssistantStream(body, readDelta, onDelta) {
     reader.releaseLock();
   }
   const result = reply.trim();
-  if (!result) throw new Error('The provider returned no answer text.');
+  if (!result) throw emptyAiResponse();
   return result;
 }
 
@@ -1349,6 +1415,7 @@ export async function askChatbot(query, { history = [], signal, onDelta } = {}) 
 
   // 4. Generation Step: Cloud LLM or Local RAG Engine
   let generatedResponse = '';
+  let cloudFailure;
   let source = retrievalResult.source === 'firestore' ? 'rag-firestore' : 'rag-local';
 
   if (useCloud && owner === getLocalAccount()) {
@@ -1359,7 +1426,7 @@ export async function askChatbot(query, { history = [], signal, onDelta } = {}) 
       source = `llm-${aiConfig.provider}+${retrievalResult.source}`;
     } catch (llmErr) {
       if (signal?.aborted) throw signal.reason;
-      console.warn('Cloud LLM call failed, falling back to Local RAG:', llmErr.message);
+      cloudFailure = { ...aiFailure(llmErr), provider: aiConfig.provider };
       generatedResponse = generateLocalRagResponse(trimmed, retrieveRagChunks(trimmed));
       source = `rag-fallback+${retrievalResult.source}`;
     }
@@ -1378,6 +1445,7 @@ export async function askChatbot(query, { history = [], signal, onDelta } = {}) 
     hits: 1,
     inScope: true,
     source,
+    cloudFailure,
     retrievedChunks: retrievedChunks.map(c => c.title)
   };
 }
@@ -1422,6 +1490,7 @@ let pendingAnswer = null;
 let displayedMessages = [];
 
 export function refreshChatForAccount() {
+  if (document.getElementById('ai_provider')) window.IronLog.closeModal();
   pendingAnswer?.controller.abort();
   pendingAnswer = null;
   const input = document.getElementById('chat-input-field');
@@ -1483,6 +1552,7 @@ function finishAssistantAnswer(answer, result) {
     sender: 'bot',
     text: result.response,
     source: result.source,
+    cloudFailure: result.cloudFailure,
     exerciseId: result.exerciseId,
     action: result.action,
     inScope: result.inScope,
@@ -1522,6 +1592,18 @@ function renderPromptButtons(prompts) {
   return prompts.map(([label, question]) => `<button type="button" class="chat-chip" data-chat-prompt="${escapeHtml(question)}">${label}</button>`).join('');
 }
 
+function aiProviderName(provider) {
+  return provider === 'openai' ? 'OpenAI' : provider === 'gemini' ? 'Gemini' : 'Cloud';
+}
+
+function renderAssistantMode() {
+  const mode = document.getElementById('chat-mode');
+  if (!mode) return;
+  const config = getAiConfig();
+  mode.textContent = config.apiKey && navigator.onLine
+    ? aiProviderName(config.provider) + ' key saved' : 'On-device answers';
+}
+
 function renderMessagesList() {
   const container = document.getElementById('chat-transcript');
   if (!container) return;
@@ -1532,8 +1614,7 @@ function renderMessagesList() {
   const stream = document.getElementById('chat-stream');
   stream.hidden = !pendingAnswer?.text;
   stream.textContent = pendingAnswer?.text || '';
-  const config = getAiConfig();
-  document.getElementById('chat-mode').textContent = config.apiKey && navigator.onLine ? 'Cloud available' : 'On-device answers';
+  renderAssistantMode();
 
   const history = getChatHistory();
   document.getElementById('chat-welcome').hidden = Boolean(history.length);
@@ -1560,17 +1641,25 @@ function renderAssistantMessage(message, index) {
   if (message.sender === 'user') return `<div class="chat-bubble-row user"><div class="chat-bubble user">${escapeHtml(message.text)}</div></div>`;
   const guide = typeof message.exerciseId === 'string' && getAssistantExercise(getState(), message.exerciseId);
   const action = Object.hasOwn(ASSISTANT_ACTIONS, message.action) ? ASSISTANT_ACTIONS[message.action] : null;
+  const fallback = message.source?.startsWith?.('rag-fallback');
+  const provider = /^llm-(openai|gemini|custom)\+/.exec(message.source)?.[1];
+  const failure = message.cloudFailure;
   return `
     <div class="chat-bubble-row bot">
       <div class="chat-bot-avatar" aria-hidden="true">${ICONS.bot}</div>
       <div class="chat-bubble-wrapper">
+        ${fallback ? `<div class="chat-fallback">
+          <strong>${failure ? aiProviderName(failure.provider) + ' unavailable' : 'Cloud answer unavailable'}</strong>
+          <span>${failure ? aiFailureText(failure) : 'Test the connection in Assistant settings.'}</span>
+          <button type="button" class="chat-action" onclick="IronLogChat.openSettings()">Check settings</button>
+        </div>` : ''}
         <div class="chat-bubble bot">${formatBotMessage(message.text)}</div>
         <div class="chat-reply-actions">
+          <span class="mu-sm chat-origin">${provider ? 'Answered by ' + aiProviderName(provider) : 'On device'}</span>
           ${guide ? `<button type="button" class="chat-action" data-chat-guide="${escapeHtml(message.exerciseId)}">Open exercise guide</button>` : ''}
           ${action ? `<button type="button" class="chat-action" data-chat-action="${message.action}" data-chat-index="${index}">${action}</button>` : ''}
           <button type="button" class="chat-action chat-copy" data-chat-index="${index}" aria-label="Copy answer">Copy</button>
         </div>
-        ${message.source?.startsWith?.('rag-fallback') ? '<p class="mu-sm chat-fallback">Cloud answer unavailable. Showing an offline answer.</p>' : ''}
       </div>
     </div>`;
 }
@@ -1640,7 +1729,7 @@ export function openAiConfigModal() {
       <button class="icon-btn" aria-label="Close settings" onclick="IronLog.closeModal()">${ICONS.close}</button>
     </div>
     <p class="mu">The assistant runs on this device by default. If you add an API key, cloud questions include relevant training context.</p>
-    <form onsubmit="event.preventDefault(); IronLogChat.saveSettings()">
+    <form id="ai-settings" onsubmit="event.preventDefault(); IronLogChat.saveSettings()">
       <label for="ai_provider">AI provider</label>
       <select id="ai_provider" onchange="IronLogChat.onProviderChange(this.value)">
         <option value="gemini" ${current.provider === 'gemini' ? 'selected' : ''}>Google Gemini</option>
@@ -1659,6 +1748,11 @@ export function openAiConfigModal() {
       <label class="settings-checkbox"><input type="checkbox" id="ai_share_conversation" ${current.shareConversation ? 'checked' : ''}>
         Include recent chat messages in cloud requests
       </label>
+      <div id="ai-test-panel" ${current.provider === 'openai' ? '' : 'hidden'}>
+        <button type="button" class="g" id="ai-test">Test OpenAI</button>
+        <p class="mu-sm">Sends one short test without your workouts or chat history. API charges may apply.</p>
+        <p id="ai-test-result" role="status" aria-live="polite"></p>
+      </div>
       <div class="data-actions" style="margin-top:14px">
         <button type="submit">Save settings</button>
         ${hasKey ? '<button type="button" class="g" onclick="IronLogChat.removeApiKey()">Remove key</button>' : ''}
@@ -1667,6 +1761,36 @@ export function openAiConfigModal() {
     </form>
   `;
   window.IronLog.openModal(html);
+  const form = document.getElementById('ai-settings');
+  const button = form.querySelector('#ai-test');
+  const result = form.querySelector('#ai-test-result');
+  let pendingTest;
+  form.addEventListener('input', () => {
+    pendingTest?.abort();
+    pendingTest = null;
+    button.disabled = false;
+    result.textContent = '';
+    delete result.dataset.state;
+  });
+  button.addEventListener('click', async () => {
+    if (pendingTest || form.elements.ai_provider.value !== 'openai') return;
+    const saved = getAiConfig();
+    const apiKey = form.elements.ai_api_key.value.trim() || (saved.provider === 'openai' ? saved.apiKey : '');
+    const model = form.elements.ai_model.value.trim() || OPENAI_MODEL;
+    const controller = new AbortController();
+    pendingTest = controller;
+    button.disabled = true;
+    result.dataset.state = 'busy';
+    result.textContent = 'Waiting for OpenAI…';
+    const check = await testOpenAiConnection({ provider: 'openai', apiKey, model }, controller.signal);
+    if (controller !== pendingTest || !form.isConnected) return;
+    pendingTest = null;
+    button.disabled = false;
+    result.dataset.state = check.ok ? 'ok' : 'error';
+    const changed = saved.provider !== 'openai' || apiKey !== saved.apiKey || model !== (saved.model || OPENAI_MODEL);
+    result.textContent = check.message + (check.ok && changed ? ' Save settings to use them.' : '');
+    result.scrollIntoView({ block: 'nearest' });
+  });
 }
 
 /**
@@ -1812,7 +1936,10 @@ if (typeof window !== 'undefined') {
     },
     openSettings: () => openAiConfigModal(),
     removeApiKey: () => {
-      setAiConfig({ apiKey: '' });
+      if (setAiConfig({ apiKey: '' }).apiKey) {
+        window.IronLog.showToast('Could not remove the key. Check browser storage.');
+        return;
+      }
       renderMessagesList();
       window.IronLog.showToast('API key removed.');
       openAiConfigModal();
@@ -1822,8 +1949,12 @@ if (typeof window !== 'undefined') {
       const model = document.getElementById('ai_model');
       const key = document.getElementById('ai_api_key');
       box.hidden = provider !== 'custom';
-      model.value = provider === 'gemini' ? GEMINI_MODEL : provider === 'openai' ? 'gpt-4o-mini' : '';
-      key.placeholder = 'Enter your key for this provider';
+      document.getElementById('ai-test-panel').hidden = provider !== 'openai';
+      const saved = getAiConfig();
+      const same = saved.provider === provider;
+      model.value = same ? saved.model : provider === 'gemini' ? GEMINI_MODEL : provider === 'openai' ? OPENAI_MODEL : '';
+      key.value = '';
+      key.placeholder = same && saved.apiKey ? 'Leave blank to keep your key' : 'Enter your key for this provider';
     },
     saveSettings: () => {
       const provider = document.getElementById('ai_provider').value;
@@ -1834,8 +1965,14 @@ if (typeof window !== 'undefined') {
         const endpoint = provider === 'custom'
           ? validateAiEndpoint(document.getElementById('ai_custom_endpoint').value.trim()) : '';
         const sameProvider = provider === current.provider && (provider !== 'custom' || endpoint === current.customEndpoint);
-        setAiConfig({ provider, apiKey: enteredKey || (sameProvider ? current.apiKey : ''), model, customEndpoint: endpoint,
-          shareConversation: document.getElementById('ai_share_conversation').checked });
+        const settings = { provider, apiKey: enteredKey || (sameProvider ? current.apiKey : ''), model, customEndpoint: endpoint,
+          shareConversation: document.getElementById('ai_share_conversation').checked };
+        setAiConfig(settings);
+        const saved = getAiConfig();
+        if (Object.keys(settings).some(key => settings[key] !== saved[key])) {
+          window.IronLog.showToast('Could not save settings. Check browser storage.');
+          return;
+        }
         window.IronLog.closeModal();
         window.IronLog.showToast('Assistant settings saved.');
         renderMessagesList();

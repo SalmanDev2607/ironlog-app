@@ -113,6 +113,12 @@ npm test
 
 The suite checks syntax, auth redirects, sync and backup behavior, training calculations, assistant responses, and standalone generation.
 
+### Checking OpenAI replies
+
+Open the training assistant and choose **Assistant settings → OpenAI → Test OpenAI**. Leave the key field blank to test the OpenAI key saved for this account in this browser. The test sends one short request to the selected model and may incur API charges. It excludes workout data, embeddings and previous messages. If you change the model or key, choose **Save settings** to keep the change. Only use personal keys on a trusted device. Never put them in the repository, a screenshot or a support message.
+
+**OpenAI key saved** describes the browser setting. **Answered by OpenAI** identifies a completed cloud reply. Greetings, schedule lookups and other direct answers run on the device. If a request fails, the assistant shows a brief explanation and an on-device answer when available. Check credits and limits for quota errors. Retry temporary rate limits later.
+
 The optional `node tests/browser-smoke.cjs` suite runs with Playwright installed separately. Set `IRONLOG_PLAYWRIGHT_MODULE` to the installed Playwright module path if needed and `IRONLOG_CHROME_PATH` to use an existing Chrome installation. You can select `firefox` or `webkit` with `IRONLOG_BROWSER_ENGINE` after installing that Playwright browser. The suite starts its own loopback server and uses simulated Firebase accounts.
 
 Firebase uses the free Spark project `ironlog-app-178a8` and its default Firestore database in Mumbai. Email/password and Google are enabled. The GitHub Pages domain must stay authorized, with the exact Google callback `https://salmandev2607.github.io/ironlog-app/`. The app requests Firebase modules and public web settings only for cloud features. The offline download omits the Firebase client entirely.

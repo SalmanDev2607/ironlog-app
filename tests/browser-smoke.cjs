@@ -212,6 +212,9 @@ cloud.signOutUser = () => fake.authSDK.signOut();
         return { status: 503, body: JSON.stringify({ error: { message: 'Provider unavailable in test' } }) };
       }
       if (cloudMode === 'hold') await stoppedResponse;
+      if (cloudMode === 'quota') return { status: 429, body: JSON.stringify({
+        error: { code: 'insufficient_quota', message: 'private provider details' }
+      }) };
       const parts = ['**Cloud coach**', '\n\n1. A practical next step.'];
       const body = parts.map(content => `data: ${JSON.stringify({ choices: [{ delta: { content } }] })}\n\n`).join('') + 'data: [DONE]\n\n';
       return { status: 200, body };
@@ -246,7 +249,9 @@ cloud.signOutUser = () => fake.authSDK.signOut();
     await assistantButton.click();
     await busy.waitFor();
     finishCloudResponse();
-    await assistant.getByText('Cloud answer unavailable. Showing an offline answer.').waitFor();
+    await assistant.getByText('OpenAI key saved').waitFor();
+    await assistant.getByText('OpenAI unavailable').waitFor();
+    await assistant.getByText(/temporarily unavailable.*HTTP 503/).waitFor();
     await assistant.getByRole('log').getByText(/Use double progression/).waitFor();
     assert.equal(await send.isDisabled(), false);
     assert.equal(cloudPayloads[0].messages.length, 2);
@@ -276,6 +281,36 @@ cloud.signOutUser = () => fake.authSDK.signOut();
     await assistant.getByRole('button', { name: 'Try again' }).click();
     await assistant.getByRole('log').getByText('A practical next step.', { exact: true }).nth(1).waitFor();
     assert.equal(await assistant.getByRole('log').getByText('How does cloud backup work?', { exact: true }).count(), 1);
+    assert.equal(await assistant.getByText('Answered by OpenAI', { exact: true }).count(), 2);
+
+    const beforeTest = await assistant.getByRole('log').textContent();
+    await assistant.getByRole('button', { name: 'Check settings' }).click();
+    const testKey = exerciseGuide.getByRole('button', { name: 'Test OpenAI' });
+    const apiKeyInput = exerciseGuide.getByLabel('Personal API key');
+    assert.equal(await apiKeyInput.inputValue(), '');
+    cloudMode = 'quota';
+    await testKey.click();
+    await exerciseGuide.getByText(/quota unavailable.*HTTP 429/).waitFor();
+    assert.equal(await exerciseGuide.getByText(/private provider details/).count(), 0);
+    cloudMode = 'success';
+    await testKey.click();
+    await exerciseGuide.getByText(/OpenAI replied successfully/).waitFor();
+    assert.equal(cloudPayloads.length, 6);
+    for (const probe of cloudPayloads.slice(-2)) {
+      assert.equal(probe.model, 'gpt-4o-mini');
+      assert.deepEqual(probe.messages, [
+        { role: 'system', content: 'This is a connection test.' },
+        { role: 'user', content: 'Reply with OK.' }
+      ]);
+    }
+    await exerciseGuide.getByLabel('Model name').fill('different-model');
+    assert.equal(await exerciseGuide.getByText(/OpenAI replied successfully/).count(), 0);
+    await apiKeyInput.fill('different-key');
+    await exerciseGuide.getByLabel('AI provider').selectOption('gemini');
+    assert.equal(await apiKeyInput.inputValue(), '');
+    assert.equal(await testKey.isVisible(), false);
+    await exerciseGuide.getByRole('button', { name: 'Close settings' }).click();
+    assert.equal(await assistant.getByRole('log').textContent(), beforeTest);
 
     await assistant.getByRole('button', { name: 'New chat' }).click();
     await exerciseGuide.getByRole('button', { name: 'Start new chat' }).click();

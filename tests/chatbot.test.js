@@ -501,6 +501,68 @@ async function runTests() {
     assert.strictEqual(updated.model, 'gemini-3.5-flash-lite');
   });
 
+  await testAsync('OpenAI connection checks explain provider failures without revealing error bodies', async () => {
+    const original = global.fetch;
+    const config = { provider: 'openai', apiKey: 'mock-private-value', model: 'test-model' };
+    const cases = [
+      [401, 'invalid_api_key', /key was rejected/],
+      [401, null, /Authentication failed/],
+      [403, null, /Access denied/],
+      [404, 'model_not_found', /Model unavailable/],
+      [429, 'insufficient_quota', /quota unavailable/],
+      [429, 'credit_balance_exhausted', /credits are exhausted/],
+      [429, 'project_spend_limit_exceeded', /spending or usage/],
+      [429, 'rate_limit_exceeded', /Too many requests/],
+      [503, null, /temporarily unavailable/],
+      [400, null, /Request rejected/]
+    ];
+    try {
+      for (const [status, code, message] of cases) {
+        global.fetch = async () => Response.json({ error: {
+          message: 'Private details ' + config.apiKey, code, type: code === 'credit_balance_exhausted' ? 'insufficient_quota' : null
+        } }, { status });
+        const outcome = await chatbot.testOpenAiConnection(config);
+        assert.equal(outcome.ok, false);
+        assert.match(outcome.message, message);
+        assert.ok(outcome.message.includes('HTTP ' + status));
+        assert.doesNotMatch(JSON.stringify(outcome), /Private details|mock-private-value/);
+      }
+      global.fetch = async () => { throw new TypeError('No network'); };
+      assert.match((await chatbot.testOpenAiConnection(config)).message, /connection and browser/);
+      global.fetch = async () => { throw new DOMException('Request expired', 'TimeoutError'); };
+      assert.match((await chatbot.testOpenAiConnection(config)).message, /timed out/);
+      global.fetch = async () => Response.json({ choices: [] });
+      assert.match((await chatbot.testOpenAiConnection(config)).message, /no usable text/);
+      global.fetch = async () => new Response('data: {"error":{"code":"insufficient_quota"}}\n\n',
+        { headers: { 'content-type': 'text/event-stream' } });
+      assert.match((await chatbot.testOpenAiConnection(config)).message, /quota unavailable/);
+    } finally { global.fetch = original; }
+  });
+
+  await testAsync('OpenAI check uses the selected model with a fixed prompt and never calls a custom URL', async () => {
+    const original = global.fetch;
+    let count = 0;
+    const config = { provider: 'openai', model: 'other-model', apiKey: 'mock', shareConversation: true,
+      customEndpoint: 'https://example.invalid/other' };
+    try {
+      global.fetch = async (url, opts) => {
+        count++;
+        assert.equal(url, 'https://api.openai.com/v1/chat/completions');
+        assert.equal(opts.headers.Authorization, 'Bearer mock');
+        assert.equal(opts.redirect, 'error');
+        const body = JSON.parse(opts.body);
+        assert.equal(body.model, 'other-model');
+        assert.equal(body.stream, true);
+        assert.deepEqual(body.messages.map(m => m.content), ['This is a connection test.', 'Reply with OK.']);
+        return Response.json({ choices: [{ message: { content: 'OK' } }] });
+      };
+      assert.equal((await chatbot.testOpenAiConnection({ ...config, apiKey: ' ' })).ok, false);
+      assert.equal((await chatbot.testOpenAiConnection({ ...config, provider: 'custom' })).ok, false);
+      assert.equal((await chatbot.testOpenAiConnection(config)).ok, true);
+      assert.equal(count, 1);
+    } finally { global.fetch = original; }
+  });
+
   console.log(`\nResults: ${passed} passed, ${failed} failed`);
   if (failed > 0) process.exit(1);
 }

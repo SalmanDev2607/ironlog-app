@@ -947,7 +947,21 @@ th {
 }
 .chat-action:hover { background: var(--cd-hover); color: var(--tx); border-color: var(--bd); }
 .chat-copy { color: var(--mu); }
-.chat-fallback { margin: 4px 0 0; }
+.chat-origin { margin-right: auto; }
+.chat-fallback, #ai-test-panel {
+  padding: 12px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  line-height: 1.45;
+}
+.chat-fallback { display: grid; gap: 4px; background: var(--yl-bg); margin-bottom: 8px; }
+.chat-fallback strong { color: var(--yl); }
+.chat-fallback .chat-action { justify-self: start; padding-left: 0; }
+#ai-test-panel { border: 1px solid var(--bd); margin: 12px 0; }
+#ai-test-panel p { margin: 8px 0 0; }
+#ai-test-result:empty { display: none; }
+#ai-test-result[data-state="ok"] { color: var(--gn); }
+#ai-test-result[data-state="error"] { color: var(--rd); }
 .chat-followups, .chat-status-row { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; padding: 5px 12px; }
 .chat-followups .chat-chip { font-size: 12px; padding-inline: 8px; }
 .chat-status-row { justify-content: space-between; }

@@ -1774,7 +1774,7 @@ function renderSettingsView() {
 
     <div class="c">
       <h3>Training assistant</h3>
-      <p class="mu-sm">${ai.apiKey ? 'Cloud AI configured for this device.' : 'Ask about your routine or browse training guidance offline.'}</p>
+      <p class="mu-sm">${ai.apiKey ? 'An AI key is saved in this browser.' : 'Ask about your routine or browse training guidance offline.'}</p>
       <div class="data-actions">
         <button class="g" onclick="IronLog.toggleChat()">Open assistant</button>
         <button class="g" onclick="IronLog.openAiSettings()">Assistant settings</button>
