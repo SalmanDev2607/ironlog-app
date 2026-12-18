@@ -1,0 +1,64 @@
+// Inserted only in the opt-in pilot rules. Access is provisioned out of
+    // band by the operator. A member cannot grant a trainer role to anyone.
+    function coachEnabled(uid) {
+      return exists(/databases/$(database)/documents/coachAccess/$(uid))
+        && get(/databases/$(database)/documents/coachAccess/$(uid)).data.enabled == true;
+    }
+    function isTrainer(uid) { return owner(uid) && coachEnabled(uid); }
+    function dateText(v) { return v is string && v.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}'); }
+    match /coachAccess/{uid} {
+      allow get: if owner(uid);
+      match /clients/{id} {
+        allow read, delete: if isTrainer(uid);
+        allow create, update: if isTrainer(uid) && id.matches('[0-9a-f]{32}')
+          && request.resource.data.keys().hasOnly(['alias','due','note','version'])
+          && request.resource.data.alias is string && request.resource.data.alias.size() > 0
+          && request.resource.data.alias.size() <= 50 && dateText(request.resource.data.due)
+          && request.resource.data.note is string && request.resource.data.note.size() <= 500
+          && request.resource.data.version is int
+          && request.resource.data.version == (resource == null ? 1 : resource.data.version + 1);
+      }
+    }
+    match /coachLinks/{id} {
+      function pending(d) {
+        return d.memberId == null && d.expires > request.time.toMillis() && coachEnabled(d.coachId);
+      }
+      function reportOK(r) {
+        return r == null || (r is map && r.keys().hasOnly(['from','through','sessions','sets','effort','note'])
+          && dateText(r.from) && dateText(r.through)
+          && r.sessions is int && r.sessions >= 0 && r.sessions <= 1000
+          && r.sets is int && r.sets >= r.sessions && r.sets <= 50000
+          && r.effort in ['Easy','On track','Hard']
+          && r.note is string && r.note.size() <= 280);
+      }
+      function validPlan(d) { return d.program is string && d.program.size() > 0 && d.program.size() <= 16384; }
+      function newLink(d) {
+        let access = get(/databases/$(database)/documents/coachAccess/$(request.auth.uid)).data;
+        return id.matches('[0-9a-f]{32}') && isTrainer(d.coachId)
+          && d.keys().hasOnly(['coachId','memberId','studio','trainer','program','revision','accepted','expires','report'])
+          && d.studio == access.studio && d.trainer == access.trainer && d.memberId == null
+          && d.revision == 1 && d.accepted == 0 && d.report == null && validPlan(d)
+          && d.expires is int && d.expires > request.time.toMillis()
+          && d.expires <= request.time.toMillis() + 604800000;
+      }
+      function changedOnly(fields) { return request.resource.data.diff(resource.data).affectedKeys().hasOnly(fields); }
+      function claim(d, next) {
+        return owner(next.memberId) && !owner(d.coachId) && pending(d) && changedOnly(['memberId']);
+      }
+      function submit(d, next) {
+        return owner(d.memberId) && coachEnabled(d.coachId) && (
+          (changedOnly(['accepted']) && next.accepted == d.revision)
+          || (changedOnly(['report']) && reportOK(next.report)));
+      }
+      function revise(d, next) {
+        return isTrainer(d.coachId) && changedOnly(['revision','program'])
+          && validPlan(next) && next.revision == d.revision + 1;
+      }
+      allow get: if request.auth != null && (isTrainer(resource.data.coachId) ||
+        owner(resource.data.memberId) || pending(resource.data));
+      allow list: if request.auth != null && (owner(resource.data.memberId) || isTrainer(resource.data.coachId));
+      allow create: if request.auth != null && newLink(request.resource.data);
+      allow update: if request.auth != null && (claim(resource.data, request.resource.data)
+        || submit(resource.data, request.resource.data) || revise(resource.data, request.resource.data));
+      allow delete: if owner(resource.data.memberId) || owner(resource.data.coachId);
+    }

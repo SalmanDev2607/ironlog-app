@@ -1,0 +1,210 @@
+const { build } = require('./build.cjs');
+const { preview } = require('./serve.cjs');
+const { initializeTestEnvironment } = require('@firebase/rules-unit-testing');
+const { doc, setDoc, getDoc } = require('firebase/firestore');
+const { chromium } = require(process.env.IRONLOG_PLAYWRIGHT_MODULE || 'playwright');
+const { randomUUID } = require('node:crypto');
+const { readFileSync, mkdirSync, copyFileSync } = require('node:fs');
+const { pathToFileURL } = require('node:url');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const {dir,output} = build();
+const proof = process.env.IRONLOG_COACH_PROOF;
+const server = preview(output);
+const errors = [];
+let browser, env, last;
+const pass = label => console.log('PASS',label);
+const click = async (p,key) => p.locator('[data-go="'+key+'"]').first().click();
+const shown = async (p,text) => p.getByText(text,{exact:false}).first().waitFor();
+async function capture(p,file) {
+  assert(await p.evaluate(()=> document.documentElement.scrollWidth <= innerWidth), 'Horizontal overflow: '+file);
+  if (proof) await p.screenshot({path:path.join(proof,file+'.png'), fullPage:true});
+}
+async function device(width) {
+  const context = await browser.newContext({viewport:{width,height:900}, serviceWorkers:'block',permissions:['clipboard-read','clipboard-write']});
+  const page = await context.newPage();
+  page.setDefaultTimeout(6500);
+  page.on('pageerror',e=>errors.push(e.message));
+  page.on('dialog',d=>d.accept());
+  await context.route('**/*',r=>{
+    const u = new URL(r.request().url());
+    if (u.protocol==='file:' || u.hostname==='127.0.0.1' || u.hostname==='localhost') return r.continue();
+    // Firebase loads Google's public iframe helper even for an emulated popup.
+    // Do not allow a live authentication or database request.
+    if (u.origin==='https://apis.google.com' && r.request().resourceType()==='script' && r.request().method()==='GET') return r.continue();
+    if (r.request().frame().url().startsWith('http://127.0.0.1:19099/') &&
+        ['unpkg.com','fonts.googleapis.com'].includes(u.hostname)) return r.abort();
+    errors.push('Unexpected external request: '+u.hostname); return r.abort();
+  });
+  last = page;
+  return page;
+}
+const password = randomUUID();
+async function register(email) {
+  const response = await fetch('http://127.0.0.1:19099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=fake-emulator-key',
+    {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({email,password,returnSecureToken:true})});
+  assert(response.ok); return (await response.json()).localId;
+}
+async function login(page,email,signup=false) {
+  if (signup) await click(page,'register');
+  await page.locator('[name=email]').fill(email);
+  await page.locator('[name=password]').fill(password);
+  await page.locator('#auth button.primary').click();
+}
+async function run() {
+  if (proof) { mkdirSync(proof,{recursive:true}); copyFileSync(path.join(dir,'IronLog-Coach-Demo.html'),path.join(proof,'IronLog-Coach-Demo.html')); }
+  await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
+  const base = 'http://127.0.0.1:'+server.address().port;
+  const site = base+'/coach.html';
+  env = await initializeTestEnvironment({ projectId:'demo-ironlog',firestore:{host:'127.0.0.1',port:18080,rules:readFileSync(path.join(dir,'firestore.rules'),'utf8')} });
+  browser = await chromium.launch({executablePath:process.env.IRONLOG_CHROME_PATH});
+  const sample = await device(1300);
+  await sample.goto(pathToFileURL(path.join(dir,'IronLog-Coach-Demo.html')).href);
+  await shown(sample,'Maya Sen');
+  await capture(sample,'01-roster');
+  await sample.locator('#search').fill('Maya');
+  assert.equal(await sample.locator('.client').count(),1);
+  await click(sample,'client'); await shown(sample,'Friday afternoons');
+  await sample.emulateMedia({media:'print'});
+  assert.equal(await sample.getByText('Friday afternoons',{exact:false}).isVisible(),false);
+  assert.equal(await sample.getByText('Ready to try',{exact:false}).isVisible(),false);
+  assert(await sample.getByText('Weekly plan').isVisible());
+  await sample.emulateMedia({media:'screen'});
+  await capture(sample,'02-client');
+  await click(sample,'roster'); await sample.locator('#search').fill('');
+  await sample.locator('[data-id="Due"]').click();
+  assert.equal(await sample.locator('.client').count(),2);
+  const pending = sample.waitForEvent('download');
+  await click(sample,'export'); const csv = readFileSync(await (await pending).path(),'utf8');
+  assert(csv.includes('Maya Sen') && !csv.includes('Friday afternoons') && !csv.includes('Ready to try'));
+  await sample.setViewportSize({width:375,height:812});
+  await sample.locator('[data-id="All"]').click(); await capture(sample,'03-mobile');
+  await click(sample,'add'); await capture(sample,'04-profile');
+  await sample.locator('[name=alias]').fill('Fictional client');
+  await sample.locator('#profile button.primary').click();
+  await shown(sample,'Review the week');
+  await capture(sample,'05-mobile-plan');
+  await click(sample,'minus'); await click(sample,'plus');
+  await sample.locator('#week button.primary').click();
+  await shown(sample,'Sample plan saved'); assert(!await sample.locator('[data-go=copy]').count());
+  await click(sample,'member-demo');
+  assert.equal(await sample.locator('aside').getByText('Fictional client').count(),0);
+  await click(sample,'claim'); await click(sample,'adopt');
+  await shown(sample,'Sample plan accepted'); await click(sample,'preview');
+  await sample.locator('[name=effort]').selectOption('Easy');
+  await sample.locator('[name=note]').fill('Sample message for trainer');
+  await capture(sample,'08-check-in');
+  await sample.locator('#report button').click();
+  await shown(sample,'Sample check-in saved'); await click(sample,'cancel');
+  await shown(sample,'Sample message for trainer');
+  pass('Offline member walkthrough accepts a sample plan and returns a check-in to the trainer');
+  await sample.reload(); await shown(sample,'Maya Sen'); assert.equal(await sample.locator('.client').count(),5);
+  assert.equal(await sample.evaluate(()=>localStorage.length),0);
+  pass('Offline demo, mobile layout, filters, reset, plan editing, private print and CSV export');
+  const trainer = randomUUID()+'@example.test', uid = await register(trainer);
+  await env.withSecurityRulesDisabled(ctx=>setDoc(doc(ctx.firestore(),'coachAccess',uid),{enabled:true,trainer:'Alex',studio:'Test Studio'}));
+  const t = await device(1240);
+  await t.goto(site); await shown(t,'Sign in'); await capture(t,'06-entry');
+  await login(t,trainer); await shown(t,'Start with one client');
+  await click(t,'add'); await t.locator('[name=alias]').fill('Sample client');
+  await t.locator('[name=note]').fill('PRIVATE CONTACT NOTE');
+  await t.locator('[name=equipment]').selectOption('dumbbells');
+  await t.locator('#profile button.primary').click();
+  await t.locator('.editmove [name=sets]').first().fill('4');
+  await t.locator('#week button.primary').click();
+  await shown(t,'Copy invite link');
+  await click(t,'copy'); await shown(t,'Invitation copied');
+  const invitation = await t.evaluate(()=>navigator.clipboard.readText());
+  assert(invitation.startsWith(site+'#join='));
+  const key=invitation.split('=')[1];
+  pass('Trainer sign-in, custom plan, private record and fragment-only invitation');
+  const m = await device(390);
+  const email=randomUUID()+'@example.test';
+  await m.goto(invitation); await login(m,email,true); await shown(m,'Connect with trainer');
+  assert(!(await m.locator('body').innerText()).includes('PRIVATE CONTACT NOTE'));
+  await click(m,'claim'); await shown(m,'Use this plan');
+  assert(!m.url().includes(key));
+  assert.equal(await m.evaluate(()=>localStorage.getItem('il.local-account')),null);
+  await click(m,'adopt'); await shown(m,'schedule is ready');
+  await capture(m,'07-member');
+  const readLog = () => m.evaluate(()=>JSON.parse(localStorage.getItem('il.account.'+localStorage.getItem('il.local-account'))));
+  const log = await readLog();
+  const routine = log.routines[log.routineSchedule[1]];
+  assert.equal(routine.targets[routine.exerciseIds[0]].sets,4);
+  assert.equal(log.plan.source,'own');
+  await m.goto(base+'/index.html');
+  await m.locator('[onclick*="setTab"][title="Settings"]').first().waitFor();
+  await m.locator('[onclick*="setTab"][title="Settings"]').first().click(); await shown(m,'My coaches');
+  await m.getByRole('button',{name:'Assistant settings', exact:true}).click();
+  await shown(m,'Cloud AI is disabled');
+  assert.equal(await m.locator('#ai-settings').count(),0);
+  await m.getByRole('button',{name:'Close',exact:true}).last().click();
+  pass('Opt-in personal log keeps the assistant local and omits API-key entry');
+  await m.getByText('My coaches',{exact:true}).first().click(); await shown(m,'View plan');
+  await click(m,'linked'); await shown(m,'Plan accepted');
+  pass('Member registration, opt-in connection, schedule adoption and personal workout log integration');
+  const stranger = await device(375);
+  await stranger.goto(invitation); await login(stranger,randomUUID()+'@example.test',true);
+  await shown(stranger,'Invitation unavailable');
+  assert(!await stranger.locator('[data-go=claim]').count());
+  pass('Another account cannot reuse a claimed invitation');
+  last=m;
+  await m.evaluate(async()=>{
+    const state = await import('./js/state.js');
+    const s = state.loadState();
+    s.s.push({d:state.getTodayDate(),n:'Strength',start:Date.now()-600000,end:Date.now(),notes:'PRIVATE SESSION',
+      sets:[{id:'lp',w:80,r:10,s:1,done:true},{id:'lp',w:20,r:8,s:2,type:'warmup',done:true}]});
+    if(!state.saveState()) throw Error('Cannot seed fictional log');
+  });
+  await click(m,'preview'); await shown(m,'1 workout · 1 working set'); await m.locator('select[name=effort]').selectOption('Hard');
+  await m.locator('textarea[name=note]').fill('Can we change Tuesday?');
+  await m.locator('#report button').click(); await shown(m,'Check-in shared');
+  await t.reload(); await shown(t,'Sample client'); await click(t,'client'); await shown(t,'Can we change Tuesday?');
+  assert(!(await t.locator('main').innerText()).includes('PRIVATE SESSION'));
+  const pull = async () => {
+    let result;
+    await env.withSecurityRulesDisabled(async ctx=>{ result = (await getDoc(doc(ctx.firestore(),'coachLinks',key))).data(); });
+    return result;
+  };
+  const report=(await pull()).report;
+  assert.equal(report.sets,1);assert.equal(report.sessions,1);
+  assert.deepEqual(Object.keys(report).sort(),['effort','from','note','sessions','sets','through']);
+  pass('Only approved check-in fields cross accounts, warm-ups and session notes excluded');
+  last=t;
+  await click(t,'edit'); await t.locator('#profile button.primary').click();
+  await t.locator('.editmove [name=sets]').first().fill('5'); await t.locator('#week button.primary').click();
+  await shown(t,'Awaiting acceptance');
+  await m.reload();await click(m,'linked');await shown(m,'Use this plan');
+  const before = await readLog();
+  assert.equal(before.routines[before.routineSchedule[1]].targets[routine.exerciseIds[0]].sets,4);
+  await click(m,'adopt');await shown(m,'schedule is ready');
+  assert.equal((await readLog()).s.length,1);
+  assert.equal((await pull()).accepted,2);
+  await click(m,'withdraw');await shown(m,'No check-in shared');
+  assert.equal((await pull()).report,null);
+  await click(m,'disconnect');await shown(m,'Trainer disconnected');
+  assert.equal(await pull(),undefined);
+  await t.reload(); await shown(t,'Disconnected'); await click(t,'client'); await click(t,'remove');
+  await shown(t,'Start with one client');
+  await click(t,'logout'); await shown(t,'Sign in');
+  assert(!(await t.locator('body').innerText()).includes('Sample client'));
+  pass('Revisions require fresh approval, history retained, withdrawal, disconnect, removal and logout');
+  const opened = t.waitForEvent('popup',{ timeout:16000 });
+  await click(t,'google');
+  const popup = await opened;
+  await popup.waitForLoadState('domcontentloaded');
+  assert.equal(new URL(popup.url()).origin,'http://127.0.0.1:19099');
+  await popup.getByText(/add new account/i).first().click();
+  await popup.locator('#email-input').fill('google-'+randomUUID()+'@example.test');
+  await popup.getByRole('button',{name:/sign in with google/i}).click();
+  await shown(t,'No connections yet');
+  assert.equal(await t.locator('[data-go=add]').count(),0);
+  pass('Google provider emulator signs in as a member without trainer access');
+  assert.deepEqual(errors,[]);
+  pass('No browser errors or production authentication and database requests');
+}
+run().catch(async e=>{
+  console.error(e.message.slice(0,500),e.stack?.split('\n').filter(line=>line.includes('browser.test.cjs')).join(' '),errors);
+  if(last && !last.isClosed()) console.error('Notice:',await last.locator('#notice').textContent({timeout:500}).catch(()=>'none'));
+  process.exitCode=1;
+}).finally(async()=>{await browser?.close(); await env?.cleanup(); server.close();});
