@@ -1,4 +1,4 @@
-import { enabled, demoOnly, localPilot } from './flag.mjs';
+import { enabled, demoOnly, localPilot, googleEnabled, pending } from './flag.mjs';
 import { PLAN_GOALS, PLAN_FOCUSES, PLAN_MINUTES, PLAN_EQUIPMENT, getPlanExerciseOptions } from '../js/planner.js';
 import { days, levels, routineWeek, cleanProgram, dateOffset, moveName, exportRoster, validId } from './program.mjs';
 import { sampleStudio } from './demo.mjs';
@@ -54,13 +54,26 @@ function login(mode = 'login') {
     ${member ? '' : '<a class="button gold" href="?demo">Explore the demo →</a>'}</div>
     <form id="auth"><small>${localPilot ? 'Local test accounts only' : 'Private pilot'}</small>
     <h2>${reset ? 'Reset password' : signup ? 'Create an account' : join ? 'Open invitation' : 'Sign in'}</h2>
-    <p>${reset ? 'We’ll send you a reset link.' : member ? 'Use your own IronLog account. Check the trainer’s name before connecting.' : 'Trainer access is assigned by the pilot operator. New accounts start as members.'}</p>
+    <p>${reset ? 'We’ll send you a reset link.' : member ? 'Use your separate pilot account. Check the trainer’s name before connecting.' : 'Pilot accounts and logs are separate from IronLog. New accounts start as members. Use fictional data.'}</p>
     ${input('Email','email','','type="email" required autocomplete="username"')}
     ${reset ? '' : input('Password','password','',`type="password" minlength="6" required autocomplete="${signup?'new':'current'}-password"`)}
     <button class="primary" name="mode" value="${mode}">${reset ? 'Send reset link' : signup ? 'Create account' : 'Sign in'}</button>
-    ${reset ? '' : btn('google','Continue with Google')}
+    ${reset || !googleEnabled ? '' : btn('google','Continue with Google')}
     <div class="row">${mode === 'login' ? btn('register','Create account','plain') + btn('reset','Forgot password?','plain') : btn('login','Back to sign in','plain')}</div>
     </form></section>`);
+}
+
+function pendingWorkspace() {
+  render(`<section class="welcome panel"><div class="cover">
+    <small>IronLog for coaches</small><h1>Plan the week.<br>Coach the person.</h1>
+    <p>Build a programme, switch to the member’s view and send a sample check-in.</p>
+    <a class="button gold" href="./coach.html?demo">Explore the demo →</a></div>
+    <div class="access"><small>Live pilot</small><h2>Try both sides</h2>
+    <p>The coaching demo uses fictional clients. Changes reset when you reload.</p>
+    <p>Try a workout separately. Your test log stays in this browser and won’t change your main IronLog account.</p>
+    <a class="button" href="./index.html">Open workout log</a>
+    <hr><p>Account sign-in and private invitations are waiting for Firebase activation.</p>
+    </div></section>`);
 }
 
 async function roster(open) {
@@ -349,6 +362,7 @@ window.addEventListener('pagehide',()=>{ if (!demo) document.body.replaceChildre
 async function boot() {
   frame();
   if (demo) { account = sampleStudio(); return roster(); }
+  if (pending) return pendingWorkspace();
   if (token && !validId(token)) throw Error('Invalid invitation. Ask your trainer for a new link.');
   service = await import('./store.mjs');
   account = await service.session();

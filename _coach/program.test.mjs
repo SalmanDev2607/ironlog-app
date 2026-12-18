@@ -34,7 +34,7 @@ test('Enabled local build is emulator-only and the sales demo contains no Fireba
   assert.match(source('js/firebase-config.js'),/demo-ironlog/);
   assert.doesNotMatch(source('js/firebase-config.js'),/ironlog-app-178a8|AIza/);
   assert.match(source('js/app.js'),/My coaches/);
-  assert.match(source('sw.js'),/ironlog-coach-1-v/);
+  assert.match(source('sw.js'),/ironlog-coach-2-v/);
   assert.match(source('privacy.html'),/Private coaching pilot/);
   assert(!existsSync(join(output,'web-config.json')));
   assert.deepEqual(readdirSync(join(output,'_coach')).sort(),['app.mjs','demo.mjs','flag.mjs','program.mjs','store.mjs','style.css']);

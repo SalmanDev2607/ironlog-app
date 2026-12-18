@@ -101,6 +101,8 @@ form.panel p,.welcome form p{margin:0}
 .cover small{color:var(--gold)}
 .cover p{color:#f4f4ed;max-width:380px;font-size:18px;margin:20px 0 30px}
 .welcome form{padding:40px;align-content:center}
+.welcome .access{padding:clamp(22px,4vw,46px);align-self:center}
+.access h2,.access hr{margin:18px 0}
 .welcome h2{font-size:34px;margin:0}
 #notice{position:sticky;top:0;z-index:5;background:#d7edda;color:#18422c;text-align:center;padding:12px 4%;font-weight:550}
 #notice.error{background:#ffe3d5;color:#8c301b}
